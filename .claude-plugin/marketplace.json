@@ -1,0 +1,12 @@
+{
+  "name": "sibyl-local",
+  "description": "Local marketplace for installing the sibyl plugin from this repo.",
+  "owner": { "name": "Rick Houlihan" },
+  "plugins": [
+    {
+      "name": "sibyl",
+      "source": "./",
+      "description": "Saved context windows you can consult from any session"
+    }
+  ]
+}

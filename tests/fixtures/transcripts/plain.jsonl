@@ -1,0 +1,4 @@
+{"type":"user","sessionId":"plain-1","cwd":"/repo/start","message":{"role":"user","content":"How does billing charge customers?"}}
+{"type":"assistant","sessionId":"plain-1","cwd":"/repo/start","message":{"role":"assistant","model":"claude-opus-5-5","content":[{"type":"text","text":"Let me read the billing service."}],"usage":{"input_tokens":3,"cache_creation_input_tokens":12000,"cache_read_input_tokens":15000,"output_tokens":200}}}
+{"type":"assistant","sessionId":"plain-1","cwd":"/repo/a","message":{"role":"assistant","model":"claude-opus-5-5","content":[{"type":"text","text":"Billing charges customers monthly from src/billing.ts."}],"usage":{"input_tokens":2,"cache_creation_input_tokens":2337,"cache_read_input_tokens":189955,"output_tokens":1030}}}
+{"type":"user","truncated line that is not valid JSON

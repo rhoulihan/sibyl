@@ -1,0 +1,9 @@
+{
+  "name": "sibyl",
+  "version": "0.1.1",
+  "description": "Saved context windows you can consult from any session",
+  "author": {
+    "name": "Rick Houlihan"
+  },
+  "license": "AGPL-3.0-only"
+}

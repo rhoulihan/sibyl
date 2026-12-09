@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="580" viewBox="0 0 1000 580" font-family="'Segoe UI',system-ui,-apple-system,sans-serif">
+  <title>Sibyl Bench 1: five arms answer the same questions and are graded the same way, against pass and fail rules fixed in advance</title>
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 Z" fill="context-stroke"/>
+    </marker>
+  </defs>
+  <rect width="100%" height="100%" fill="#ffffff"/>
+<text x="32" y="38" font-size="13" fill="#C74634" font-weight="700" text-anchor="start">SIBYL BENCH 1: FIVE WAYS TO ANSWER THE SAME QUESTIONS</text>
+<text x="32" y="58" font-size="11.5" fill="#5b6570" text-anchor="start">Every arm gets the same 48 questions and 4 coding tasks, with the same model, effort, base tools and limits.</text>
+<rect x="32" y="76" width="746" height="58" rx="6" ry="6" fill="#f8f8f8" stroke="#334155" stroke-width="1.6"/>
+<rect x="32" y="76" width="4" height="58" fill="#334155"/>
+<text x="50" y="100" font-size="12.5" fill="#1a1a1a" font-weight="700" text-anchor="start">4 specialist sessions: Performance · Reliability · Data · Integrations</text>
+<text x="50" y="120" font-size="11" fill="#5b6570" text-anchor="start">each reads a ~250K-token knowledge base (~1M in all), then does tool work whose output no file holds</text>
+<rect x="792" y="76" width="176" height="58" rx="6" ry="6" fill="#f8f8f8" stroke="#334155" stroke-width="1.6"/>
+<rect x="792" y="76" width="4" height="58" fill="#334155"/>
+<text x="806" y="100" font-size="12.5" fill="#1a1a1a" font-weight="700" text-anchor="start">1 generalist session</text>
+<text x="806" y="120" font-size="11" fill="#5b6570" text-anchor="start">runs all 4 scripts</text>
+<line x1="215.0" y1="134" x2="215.0" y2="156" stroke="#C74634" stroke-width="1.6"/>
+<line x1="120.0" y1="156" x2="310.0" y2="156" stroke="#C74634" stroke-width="1.6"/>
+<line x1="120.0" y1="156" x2="120.0" y2="188" stroke="#C74634" stroke-width="1.6" marker-end="url(#ar)"/>
+<line x1="310.0" y1="156" x2="310.0" y2="188" stroke="#C74634" stroke-width="1.6" marker-end="url(#ar)"/>
+<text x="215.0" y="178" font-size="11" fill="#C74634" font-weight="600" text-anchor="middle">saved windows</text>
+<line x1="500.0" y1="134" x2="500.0" y2="188" stroke="#2563eb" stroke-width="1.6" marker-end="url(#ar)"/>
+<text x="510.0" y="160" font-size="11" fill="#2563eb" font-weight="600" text-anchor="start">handoff notes</text>
+<line x1="690.0" y1="134" x2="690.0" y2="188" stroke="#2563eb" stroke-width="1.6" marker-end="url(#ar)"/>
+<text x="700.0" y="160" font-size="11" fill="#2563eb" font-weight="600" text-anchor="start">transcripts</text>
+<line x1="880.0" y1="134" x2="880.0" y2="188" stroke="#334155" stroke-width="1.6" marker-end="url(#ar)"/>
+<text x="890.0" y="160" font-size="11" fill="#334155" font-weight="600" text-anchor="start">compacts</text>
+<rect x="32" y="190" width="176" height="140" rx="6" ry="6" fill="#fdf6f5" stroke="#C74634" stroke-width="1.6"/>
+<rect x="32" y="190" width="4" height="140" fill="#C74634"/>
+<text x="46" y="214" font-size="12.5" fill="#C74634" font-weight="700" text-anchor="start">A · Sibyl</text>
+<text x="46" y="236" font-size="11" fill="#5b6570" text-anchor="start">A coordinator in a fresh</text>
+<text x="46" y="253" font-size="11" fill="#5b6570" text-anchor="start">copy of the repo opens</text>
+<text x="46" y="270" font-size="11" fill="#5b6570" text-anchor="start">and asks the 4 windows,</text>
+<text x="46" y="287" font-size="11" fill="#5b6570" text-anchor="start">then releases them.</text>
+<text x="46" y="304" font-size="11" fill="#5b6570" text-anchor="start">No docs on disk.</text>
+<rect x="222" y="190" width="176" height="140" rx="6" ry="6" fill="#fdf6f5" stroke="#C74634" stroke-width="1.6"/>
+<rect x="222" y="190" width="4" height="140" fill="#C74634"/>
+<text x="236" y="214" font-size="12.5" fill="#C74634" font-weight="700" text-anchor="start">A0 · Oracle routing</text>
+<text x="236" y="236" font-size="11" fill="#5b6570" text-anchor="start">The harness opens the</text>
+<text x="236" y="253" font-size="11" fill="#5b6570" text-anchor="start">right window and asks it</text>
+<text x="236" y="270" font-size="11" fill="#5b6570" text-anchor="start">directly: the upper</text>
+<text x="236" y="287" font-size="11" fill="#5b6570" text-anchor="start">bound on A's routing.</text>
+<rect x="412" y="190" width="176" height="140" rx="6" ry="6" fill="#ffffff" stroke="#2563eb" stroke-width="1.6"/>
+<rect x="412" y="190" width="4" height="140" fill="#2563eb"/>
+<text x="426" y="214" font-size="12.5" fill="#2563eb" font-weight="700" text-anchor="start">C · Handoff notes</text>
+<text x="426" y="236" font-size="11" fill="#5b6570" text-anchor="start">A fresh agent with the</text>
+<text x="426" y="253" font-size="11" fill="#5b6570" text-anchor="start">specialists' handoff</text>
+<text x="426" y="270" font-size="11" fill="#5b6570" text-anchor="start">notes and all 4</text>
+<text x="426" y="287" font-size="11" fill="#5b6570" text-anchor="start">knowledge bases. May</text>
+<text x="426" y="304" font-size="11" fill="#5b6570" text-anchor="start">re-run the tools.</text>
+<rect x="602" y="190" width="176" height="140" rx="6" ry="6" fill="#ffffff" stroke="#2563eb" stroke-width="1.6"/>
+<rect x="602" y="190" width="4" height="140" fill="#2563eb"/>
+<text x="616" y="214" font-size="12.5" fill="#2563eb" font-weight="700" text-anchor="start">D · Transcripts</text>
+<text x="616" y="236" font-size="11" fill="#5b6570" text-anchor="start">A fresh agent that can</text>
+<text x="616" y="253" font-size="11" fill="#5b6570" text-anchor="start">search the specialists'</text>
+<text x="616" y="270" font-size="11" fill="#5b6570" text-anchor="start">transcripts and all 4</text>
+<text x="616" y="287" font-size="11" fill="#5b6570" text-anchor="start">knowledge bases. May</text>
+<text x="616" y="304" font-size="11" fill="#5b6570" text-anchor="start">re-run the tools.</text>
+<rect x="792" y="190" width="176" height="140" rx="6" ry="6" fill="#ffffff" stroke="#334155" stroke-width="1.6"/>
+<rect x="792" y="190" width="4" height="140" fill="#334155"/>
+<text x="806" y="214" font-size="12.5" fill="#334155" font-weight="700" text-anchor="start">B · One generalist</text>
+<text x="806" y="236" font-size="11" fill="#5b6570" text-anchor="start">Ran all 4 scripts in</text>
+<text x="806" y="253" font-size="11" fill="#5b6570" text-anchor="start">one session and had to</text>
+<text x="806" y="270" font-size="11" fill="#5b6570" text-anchor="start">compact. All 4</text>
+<text x="806" y="287" font-size="11" fill="#5b6570" text-anchor="start">knowledge bases sit</text>
+<text x="806" y="304" font-size="11" fill="#5b6570" text-anchor="start">in its workspace.</text>
+<line x1="120.0" y1="330" x2="120.0" y2="364" stroke="#16a34a" stroke-width="1.6" marker-end="url(#ar)"/>
+<line x1="310.0" y1="330" x2="310.0" y2="364" stroke="#16a34a" stroke-width="1.6" marker-end="url(#ar)"/>
+<line x1="500.0" y1="330" x2="500.0" y2="364" stroke="#16a34a" stroke-width="1.6" marker-end="url(#ar)"/>
+<line x1="690.0" y1="330" x2="690.0" y2="364" stroke="#16a34a" stroke-width="1.6" marker-end="url(#ar)"/>
+<line x1="880.0" y1="330" x2="880.0" y2="364" stroke="#16a34a" stroke-width="1.6" marker-end="url(#ar)"/>
+<rect x="32" y="366" width="936" height="52" rx="6" ry="6" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
+<rect x="32" y="366" width="4" height="52" fill="#16a34a"/>
+<text x="50" y="388" font-size="12" fill="#1a1a1a" font-weight="700" text-anchor="start">Graded the same way: the S3 answer judge (only “match” counts) and hidden tests for the tasks</text>
+<text x="50" y="407" font-size="11" fill="#5b6570" text-anchor="start">K: facts in the docs · T: facts only in tool output · R: reasoning and dead ends · X: two specialists' facts combined</text>
+<rect x="32" y="438" width="936" height="114" rx="6" ry="6" fill="#fdf6f5" stroke="#C74634" stroke-width="1.6"/>
+<rect x="32" y="438" width="4" height="114" fill="#C74634"/>
+<text x="50" y="462" font-size="12.5" fill="#C74634" font-weight="700" text-anchor="start">Pass and fail, fixed before any run</text>
+<text x="50" y="484" font-size="11" fill="#1a1a1a" text-anchor="start">PASS, keep building: A beats the best of B, C and D by ≥ 15 points on R, X and tasks,</text>
+<text x="50" y="502" font-size="11" fill="#1a1a1a" text-anchor="start">is within 5 points of C on K, and costs no more than C per T answer.</text>
+<text x="50" y="520" font-size="11" fill="#1a1a1a" text-anchor="start">FAIL, pivot to judge-verified docs or transcript search: A is within 5 points of C or D on R and X.</text>
+<text x="50" y="538" font-size="11" fill="#1a1a1a" text-anchor="start">NARROW: anything in between.</text>
+</svg>

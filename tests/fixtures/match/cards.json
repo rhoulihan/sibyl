@@ -1,0 +1,45 @@
+[
+  {
+    "name": "seller-payouts",
+    "summary": "How the nightly seller payout job computes commissions, credits refunds and reconciles Stripe webhooks.",
+    "covers": ["payout calculation", "refund ledger", "Stripe webhooks", "commission rates"],
+    "notCovered": ["tax reporting"],
+    "keyEntities": [
+      "PayoutJob",
+      "RefundLedger",
+      "seller",
+      "payout",
+      "commission",
+      "stripe",
+      "webhook"
+    ]
+  },
+  {
+    "name": "ticket-vector-search",
+    "summary": "Semantic search over support tickets with Oracle AI Vector Search: the embedding model, the vector index and hybrid ranking.",
+    "covers": ["embedding pipeline", "HNSW vector index", "hybrid keyword and vector ranking"],
+    "notCovered": ["ticket UI"],
+    "keyEntities": ["VECTOR_DISTANCE", "embedding", "hnsw", "tickets", "onnx", "rerank"]
+  },
+  {
+    "name": "auth-sessions",
+    "summary": "Login, OAuth sign-in and session handling: JWT refresh tokens, cookie settings and logout.",
+    "covers": ["OAuth login flow", "JWT refresh token rotation", "session cookies"],
+    "notCovered": ["user roles and permissions"],
+    "keyEntities": ["AuthService", "jwt", "oauth", "refresh_token", "cookie", "login"]
+  },
+  {
+    "name": "deploy-pipeline",
+    "summary": "CI/CD for the API: the GitHub Actions workflow, the Docker image build, and staging and production deploys with rollback.",
+    "covers": ["GitHub Actions workflow", "Docker image build", "blue-green deploy and rollback"],
+    "notCovered": ["database migrations"],
+    "keyEntities": ["deploy.yml", "Dockerfile", "kubernetes", "helm", "rollback", "staging"]
+  },
+  {
+    "name": "push-notifications",
+    "summary": "Mobile push notifications: APNs and FCM delivery, device token registration and the retry queue.",
+    "covers": ["APNs and FCM delivery", "device token registration", "notification retry queue"],
+    "notCovered": ["email notifications"],
+    "keyEntities": ["PushSender", "apns", "fcm", "device_token", "notification"]
+  }
+]

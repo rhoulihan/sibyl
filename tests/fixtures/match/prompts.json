@@ -1,0 +1,62 @@
+[
+  {
+    "prompt": "Why does the seller payout job double-count refunds?",
+    "expect": "seller-payouts"
+  },
+  {
+    "prompt": "The Stripe webhook for refunds fires twice and the ledger is off",
+    "expect": "seller-payouts"
+  },
+  {
+    "prompt": "Change the commission rate for sellers in the payout calculation",
+    "expect": "seller-payouts"
+  },
+  {
+    "prompt": "Add a reranking step to the hybrid vector search over tickets",
+    "expect": "ticket-vector-search"
+  },
+  {
+    "prompt": "Which embedding model and HNSW index parameters does ticket search use?",
+    "expect": "ticket-vector-search"
+  },
+  {
+    "prompt": "VECTOR_DISTANCE returns odd results for similar tickets",
+    "expect": "ticket-vector-search"
+  },
+  {
+    "prompt": "Users get logged out when the JWT refresh token rotates",
+    "expect": "auth-sessions"
+  },
+  {
+    "prompt": "Add Google OAuth login next to the existing sign-in flow",
+    "expect": "auth-sessions"
+  },
+  { "prompt": "Set the session cookie to SameSite strict after login", "expect": "auth-sessions" },
+  {
+    "prompt": "The GitHub Actions deploy workflow fails while building the Docker image",
+    "expect": "deploy-pipeline"
+  },
+  { "prompt": "Roll back the staging deploy and fix the helm chart", "expect": "deploy-pipeline" },
+  {
+    "prompt": "Push notifications are not delivered on iOS via APNs",
+    "expect": "push-notifications"
+  },
+  {
+    "prompt": "Register the device token again when FCM rotates it",
+    "expect": "push-notifications"
+  },
+  {
+    "prompt": "The notification retry queue keeps resending failed pushes",
+    "expect": "push-notifications"
+  },
+  { "prompt": "what's a refund?", "expect": null },
+  { "prompt": "fix the css on my blog header", "expect": null },
+  { "prompt": "Write a haiku about autumn leaves", "expect": null },
+  { "prompt": "Rename this variable to camelCase", "expect": null },
+  { "prompt": "How do I center a div?", "expect": null },
+  { "prompt": "Summarize the meeting notes from yesterday", "expect": null },
+  { "prompt": "What time zone is Tokyo in?", "expect": null },
+  { "prompt": "Explain recursion with a simple example", "expect": null },
+  { "prompt": "What is a webhook?", "expect": null },
+  { "prompt": "Tell me a joke about Docker", "expect": null }
+]

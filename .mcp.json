@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "sibyl": {
+      "command": "node",
+      "args": ["--disable-warning=ExperimentalWarning", "${CLAUDE_PLUGIN_ROOT}/dist/server.js"]
+    }
+  }
+}
