@@ -3,10 +3,11 @@
 **Context sharding for Claude Code: consult saved, uncompacted context windows instead of
 compacting.**
 
-> **Status, in one line:** Phase 1 works and is tested (version 0.1.1). Whether it is *worth*
-> using is not measured yet, so further building is paused until a pre-registered benchmark,
-> Sibyl Bench 1, shows whether it beats the simpler alternatives. See
-> [Status](#status-stated-honestly).
+> **Status, in one line:** Phase 1 works and is tested (version 0.1.2). Whether it is *worth*
+> using is not proven yet. The Sibyl Bench 1 pilot found no quality advantage with a single
+> specialist, and a cost bug that 0.1.2 fixes; the full pre-registered benchmark runs next.
+> Further building stays paused until it reports. See [Status](#status-stated-honestly) and
+> [Findings so far](#findings-so-far).
 
 - [What Sibyl is](#what-sibyl-is)
 - [Why](#why)
@@ -130,8 +131,9 @@ the placeholder cleanup above comes from the same incident.
 
 | Part | State |
 |---|---|
-| **Phase 1:** register, suggest, consult, attach, release | Shipped (0.1.1) |
+| **Phase 1:** register, suggest, consult, attach, release | Shipped (0.1.1); consult cache fix in 0.1.2 |
 | **Hardening** of Phase 1: the isolation layer above, process groups, placeholder cleanup, the guarded live-test harness | Shipped (0.1.1) |
+| **Sibyl Bench 1** | Built and reviewed; pilot run ([findings](#findings-so-far)); full run next |
 | **Phase 2:** distill, recovery distill, recipes, background jobs, the permission and sandbox layer | [Designed](docs/superpowers/specs/2026-12-08-sibyl-phases-2-4-design.md), partly built (permission-rule parsing and lint, the isolation environment, the answer judge), then **paused** |
 | **Phases 3–4:** save on release, versions, size budgets, workers | Designed, **frozen** |
 
@@ -141,7 +143,8 @@ transcript, or one session that compacts. The mechanics are measured (latency, i
 answer judge); the value is not. And a consult of a large window is not free: opening one loads
 all of its tokens into a new fork. In the Phase 1 spike, a cold open of a 301K-token window wrote
 about 282K tokens to the prompt cache, and the next question read about 288K back. On a
-subscription that is rate-limit headroom.
+subscription that is rate-limit headroom. Since 0.1.2, later opens of a window and all
+questions read it from the 1-hour cache, while registration and attach each write it once.
 
 So the project validates before it builds further.
 
@@ -192,7 +195,42 @@ counts.
 A pilot with the Performance specialist alone runs first. It reports its numbers and the
 projected cost of the full run, and the owner then decides whether to run the full bench.
 
-**Results: pending.** This README will report them whichever way they come out.
+### Findings so far
+
+**Pilot, 2026-12-09.** The Performance specialist alone: 8 questions (3 K, 3 T, 2 R; no X,
+since an X question needs two specialists) and 2 tasks, all five arms, Opus 5.5 at medium
+effort. The specialist's window was 542K tokens; arm B's generalist compacted twice.
+
+| Arm | K | T | R | Tasks |
+|---|---|---|---|---|
+| **A** (Sibyl) | 100 | 67 | 100 | 50 |
+| **A0** (Sibyl, perfect routing) | 100 | 67 | 100 | – |
+| **B** (one compacting session) | 100 | 67 | 100 | 50 |
+| **C** (handoff notes + docs) | 100 | 67 | 50 | 50 |
+| **D** (transcript search) | 100 | 67 | 100 | 50 |
+
+Percent matched. With 2 R questions, one answer moves R by 50 points, so the pilot is coarse.
+The formal pilot signal waits on the human spot check of the R ground truth.
+
+- **Quality: no advantage yet.** With one specialist, consulting its saved window answered
+  exactly as well as one compacting session and as searching the transcripts; handoff notes plus
+  docs missed one reasoning question. The pilot has none of the cross-specialist (X) questions,
+  which is where Sibyl's claim is strongest.
+- **Cost: a bug, now fixed.** A Sibyl consult cost about 1.2M weighted tokens per answer,
+  against 30K–70K for the other arms (input 1, 1-hour cache write 2, cache read 0.05,
+  output 5). The API's own cache diagnostics showed why: a copy's opening turn and its question
+  turn sent different tool configurations (only the question carried a JSON schema), so every
+  question re-wrote the whole window into the prompt cache. **0.1.2 fixes it.** A live check on
+  a 50K-token window now shows each question writing 0.3% of the window instead of about 99%;
+  the estimate for a consult of the pilot's window drops to about 90K weighted tokens.
+- **A structural cost of the security model.** Copies run with read-only tools. When a window
+  comes from a working session that had Bash and Edit, the tool list changes and the API drops
+  that session's hidden reasoning (thinking) blocks, so copies answer from the visible transcript
+  only. Keeping the hidden reasoning would mean giving copies write tools, which Sibyl does not do.
+
+**Full run: next**, with the fixed consult: all four specialists, 48 questions and 4 tasks, with
+A and C run twice. Its result (pass, narrow or fail) will be reported here whichever way it
+comes out.
 
 ## Install and use
 

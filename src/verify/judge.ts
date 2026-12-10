@@ -45,7 +45,8 @@ const miss = (reason: string): Grade => ({ grade: "miss", reason });
  * Grades a window's answers to its check questions against the expected answers (spike S3). An
  * empty or missing answer is a `miss` without asking the judge. The rest go in one judge call,
  * in shuffled order with ids `1`…`n`, and the reply must grade each id exactly once. An invalid
- * reply or a call that failed (`errorKind` "failed") is rerun once. A timeout, an abort, a full
+ * reply or a call that failed (`errorKind` "failed", or "no-structured-output": the CLI gave up
+ * on the schema, an invalid reply by another name) is rerun once. A timeout, an abort, a full
  * context or a missing sandbox would only happen again, so it ends the verdict at once, and no
  * call starts once `signal` is aborted. Unless a reply graded them, the items sent are a `miss`.
  */
@@ -93,7 +94,7 @@ export async function judgeAnswers(
       if (result.isError) {
         const kind = result.errorKind ?? "failed";
         error = { kind, message: result.errorMessage ?? "the judge call failed" };
-        if (kind === "failed") continue;
+        if (kind === "failed" || kind === "no-structured-output") continue;
         break;
       }
       const byId = parseGrades(result.structured, ids);

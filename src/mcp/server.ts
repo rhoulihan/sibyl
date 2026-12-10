@@ -24,7 +24,7 @@ export interface ServerDeps {
   currentSessionId: () => string;
 }
 
-const VERSION = "0.1.1";
+const VERSION = "0.1.2";
 
 /** The most windows `find` returns. */
 const FIND_LIMIT = 10;

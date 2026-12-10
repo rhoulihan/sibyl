@@ -39,12 +39,13 @@ export interface JudgeOptions {
 
 /**
  * Why a turn failed: the copy's context is full (compaction is off), the sandbox a Bash rule
- * needs is missing, Sibyl's own per-turn timeout, an abort of the caller's signal, or anything
- * else.
+ * needs is missing, the reply never matched `jsonSchema` (the turn itself ran), Sibyl's own
+ * per-turn timeout, an abort of the caller's signal, or anything else.
  */
 export type RunErrorKind =
   | "context-full"
   | "sandbox-unavailable"
+  | "no-structured-output"
   | "timeout"
   | "aborted"
   | "failed";

@@ -1291,6 +1291,7 @@ var STRUCTURED_OUTPUT_FIELD = "structured_output";
 var STDERR_TAIL = 500;
 var STDERR_KEEP = 8e3;
 var SANDBOX_MISSING = "sandbox required but unavailable";
+var NO_STRUCTURED_OUTPUT = "error_max_structured_output_retries";
 var EXTRA_FLAGS = /* @__PURE__ */ new Map([
   ["--model", "required"],
   ["--fallback-model", "required"],
@@ -1653,6 +1654,7 @@ function errorKindOf(json, text, stderr) {
   if (stderr.includes(SANDBOX_MISSING) || text.includes(SANDBOX_MISSING)) {
     return "sandbox-unavailable";
   }
+  if (json?.subtype === NO_STRUCTURED_OUTPUT) return "no-structured-output";
   return "failed";
 }
 function denials(value) {

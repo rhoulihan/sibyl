@@ -42,6 +42,12 @@ const STDERR_KEEP = 8_000;
 const SANDBOX_MISSING = "sandbox required but unavailable";
 
 /**
+ * The result subtype when the reply never matched `--json-schema`: the StructuredOutput retries
+ * ran out (Claude Code 2.1.341). Matched exactly; the text alone never counts.
+ */
+const NO_STRUCTURED_OUTPUT = "error_max_structured_output_retries";
+
+/**
  * The only flags `cfg.extraArgs` may add, and whether each takes a value. It is an allowlist:
  * any other flag (`--bare`, `--settings`, `--allowedTools`, `--add-dir`, `--mcp-config`, …)
  * could undo the isolation or move billing off the subscription.
@@ -536,7 +542,10 @@ function toResult(exit: Exit, knownSessionId: string, durationMs: number): RunRe
   };
 }
 
-/** Why a closed process's turn failed: a full context (S2 E10), no sandbox (S1 C10), or other. */
+/**
+ * Why a closed process's turn failed: a full context (S2 E10), no sandbox (S1 C10), no reply in
+ * the schema, or other.
+ */
 function errorKindOf(
   json: Record<string, unknown> | undefined,
   text: string,
@@ -547,6 +556,7 @@ function errorKindOf(
   if (stderr.includes(SANDBOX_MISSING) || text.includes(SANDBOX_MISSING)) {
     return "sandbox-unavailable";
   }
+  if (json?.subtype === NO_STRUCTURED_OUTPUT) return "no-structured-output";
   return "failed";
 }
 

@@ -28736,7 +28736,7 @@ Another Claude session is asking you questions on its user's behalf. Each later 
 };
 var openPrompt = (card, snapshotDate) => `${consultInstruction(card, snapshotDate)}
 
-If you understand, reply with the single word READY.`;
+If you understand, reply with answer "READY", no citations, confidence "high" and outOfScope false.`;
 var askPrompt = (question) => `Question: ${question}`;
 var ANSWER_SCHEMA = {
   type: "object",
@@ -28947,17 +28947,16 @@ var Broker = class {
     this.restoreTranscript(record2);
     const result = await this.runtime.fork({
       sessionId: record2.sessionId,
-      cwd: record2.cwd,
       prompt: openPrompt(card, localDate(record2.refreshedAt)),
-      tools: READ_TOOLS,
-      model: card.model
+      ...consultTurn(record2.cwd, card.model)
     });
     if (result.sessionId === record2.sessionId) {
       throw new Error(
         `open failed: the fork reported the window's own session id ${record2.sessionId}`
       );
     }
-    if (result.isError) {
+    const forkedWithoutReply = result.errorKind === "no-structured-output" && result.sessionId !== "";
+    if (result.isError && !forkedWithoutReply) {
       if (result.sessionId) await this.runtime.discard(result.sessionId);
       if (result.errorKind === "context-full") {
         throw new Error(
@@ -28994,11 +28993,8 @@ var Broker = class {
       this.store.touchIncarnation(handle, this.now());
       const result = await this.runtime.resume({
         sessionId: incarnation.forkSessionId,
-        cwd: incarnation.cwd,
         prompt: askPrompt(question),
-        tools: READ_TOOLS,
-        jsonSchema: ANSWER_SCHEMA,
-        model: this.store.getWindow(incarnation.windowId)?.card.model
+        ...consultTurn(incarnation.cwd, this.store.getWindow(incarnation.windowId)?.card.model)
       });
       this.store.touchIncarnation(handle, this.now());
       if (result.errorKind === "context-full") {
@@ -29116,6 +29112,9 @@ var Broker = class {
     return run;
   }
 };
+function consultTurn(cwd, model) {
+  return { cwd, tools: READ_TOOLS, jsonSchema: ANSWER_SCHEMA, model };
+}
 function sameBytes(a, b) {
   return statSync(a).size === statSync(b).size && readFileSync(a).equals(readFileSync(b));
 }
@@ -37900,7 +37899,7 @@ function isCheckQuestions(value) {
 }
 
 // src/mcp/server.ts
-var VERSION = "0.1.1";
+var VERSION = "0.1.2";
 var FIND_LIMIT = 10;
 var CONSENT = "Only call after the user has explicitly agreed.";
 var CARD_LIST = external_exports.array(external_exports.string().max(CARD_LIMITS.item)).max(CARD_LIMITS.items).optional();
@@ -38802,6 +38801,7 @@ var STRUCTURED_OUTPUT_FIELD = "structured_output";
 var STDERR_TAIL = 500;
 var STDERR_KEEP = 8e3;
 var SANDBOX_MISSING = "sandbox required but unavailable";
+var NO_STRUCTURED_OUTPUT = "error_max_structured_output_retries";
 var EXTRA_FLAGS = /* @__PURE__ */ new Map([
   ["--model", "required"],
   ["--fallback-model", "required"],
@@ -39173,6 +39173,7 @@ function errorKindOf(json2, text, stderr) {
   if (stderr.includes(SANDBOX_MISSING) || text.includes(SANDBOX_MISSING)) {
     return "sandbox-unavailable";
   }
+  if (json2?.subtype === NO_STRUCTURED_OUTPUT) return "no-structured-output";
   return "failed";
 }
 function denials(value) {

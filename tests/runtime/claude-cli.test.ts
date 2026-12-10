@@ -246,6 +246,37 @@ describe("ClaudeCliRuntime", () => {
       expect(args).not.toContain("--session-id");
     });
 
+    it("fork and resume of the same turn differ only in how they pick the session", async () => {
+      // An incarnation's open (fork) and asks (resume) must send one request configuration, or
+      // the window's prompt cache is written again (consult-cache fix). The settings file is per
+      // run, so its contents are compared, with its own run dir named alike, not its path.
+      const { calls, spawnFn } = fakeSpawn((child, call) => {
+        const at = call.args.indexOf("--settings");
+        const settings = call.args[at + 1];
+        const text = readFileSync(settings, "utf8").replaceAll(dirname(settings), "<run>");
+        call.args = call.args.with(at + 1, text);
+        child.exit(0, fixtureStdout);
+      });
+      const runtime = runtimeWith(spawnFn);
+      const turn = options({ jsonSchema: { type: "object" }, model: "claude-window-model" });
+      await runtime.fork(turn);
+      await runtime.resume({ ...turn, sessionId: "fork-1" });
+      const [forked, resumed] = calls.map(({ args }) => args);
+      // Past `-p … --model <m> --resume <id>`, a fork adds `--fork-session --session-id <new>`.
+      expect(forked.slice(10)).toEqual(resumed.slice(7));
+      expect(forked.slice(10)).toEqual(
+        expect.arrayContaining(["--tools", "Read,Grep,Glob", "--json-schema", '{"type":"object"}']),
+      );
+      expect(valueAfter(forked, "--model")).toBe(valueAfter(resumed, "--model"));
+      // The same env too, but for each run's private TMPDIR.
+      const [forkEnv, resumeEnv] = calls.map(({ options: { env } }) => {
+        const { TMPDIR, ...rest } = env ?? {};
+        return rest;
+      });
+      expect(Object.keys(forkEnv).length).toBeGreaterThan(0);
+      expect(forkEnv).toEqual(resumeEnv);
+    });
+
     it("start runs a fresh session under newSessionId, with the project's CLAUDE.md", async () => {
       writeFileSync(join(cwd, "CLAUDE.md"), "The project codeword is HERON-7.\n");
       let appended = "";
@@ -1061,6 +1092,37 @@ describe("ClaudeCliRuntime", () => {
         errorKind: "context-full",
         errorMessage: "Prompt is too long",
       });
+    });
+
+    it("reports a reply that never matched the schema as no-structured-output", async () => {
+      // The result subtype and text of Claude Code 2.1.341 when the StructuredOutput retries run out.
+      const none = JSON.stringify({
+        type: "result",
+        subtype: "error_max_structured_output_retries",
+        is_error: true,
+        result: "Failed to provide valid structured output after maximum retries",
+        session_id: "fork-9",
+      });
+      const { spawnFn } = fakeSpawn((child) => child.exit(1, none));
+      const result = await runtimeWith(spawnFn).resume(options({ jsonSchema: { type: "object" } }));
+      expect(result).toMatchObject({
+        sessionId: "fork-9",
+        structured: null,
+        isError: true,
+        errorKind: "no-structured-output",
+        errorMessage: "Failed to provide valid structured output after maximum retries",
+      });
+    });
+
+    it("keeps other failures as failed when their text mentions structured output", async () => {
+      const other = JSON.stringify({
+        subtype: "error_during_execution",
+        is_error: true,
+        result: "Failed to provide valid structured output after maximum retries",
+        session_id: "fork-9",
+      });
+      const { spawnFn } = fakeSpawn((child) => child.exit(1, other));
+      expect((await runtimeWith(spawnFn).resume(options())).errorKind).toBe("failed");
     });
 
     it("reports Prompt is too long as context-full even without a terminal reason", async () => {

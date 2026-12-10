@@ -214,6 +214,15 @@ describe("judgeAnswers", () => {
       { ...allMatch(3), isError: true, errorKind: "failed", errorMessage: "exit code 1" },
     ],
     ["no structured reply", { structured: null, text: "all three match" }],
+    [
+      'isError of kind "no-structured-output" (the CLI gave up on the schema)',
+      {
+        structured: null,
+        isError: true,
+        errorKind: "no-structured-output",
+        errorMessage: "Failed to provide valid structured output after maximum retries",
+      },
+    ],
     ["grades that are not an array", { structured: { grades: "all match" } }],
     [
       "a numeric id",

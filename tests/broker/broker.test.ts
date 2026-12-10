@@ -149,6 +149,7 @@ describe("Broker", () => {
             cwd: repo,
             prompt: openPrompt(win.card, "2026-12-08"),
             tools: READ_TOOLS,
+            jsonSchema: ANSWER_SCHEMA,
             model: "claude-window-model",
           },
         },
@@ -177,7 +178,63 @@ describe("Broker", () => {
       expect(prompt).toContain("set outOfScope to true");
       expect(prompt).toContain("Cite where each claim comes from");
       expect(prompt).toContain("You cannot change anything");
-      expect(prompt).toContain("READY");
+      // The open turn replies in ANSWER_SCHEMA too: the same --json-schema as every ask.
+      expect(prompt).toContain('answer "READY"');
+    });
+
+    it("sends the open turn and every ask with one request configuration", async () => {
+      // The tools (and the tool --json-schema adds) start the cached prompt prefix: a turn sent
+      // with others misses the cache and writes the whole window again (consult-cache fix).
+      const { handle } = await broker.open(NAME);
+      await broker.ask(handle, "Why do refunds post twice?");
+      await broker.ask(handle, "Where is the ledger?");
+
+      const turns = runtime.calls.flatMap((call) =>
+        call.method === "fork" || call.method === "resume" ? [call] : [],
+      );
+      expect(turns.map((turn) => turn.method)).toEqual(["fork", "resume", "resume"]);
+      const configs = turns.map(({ options: { sessionId, prompt, ...rest } }) => rest);
+      // Exact on purpose: a tripwire that also fails if a turn adds timeoutMs, signal or any option.
+      expect(configs[0]).toEqual({
+        cwd: repo,
+        tools: READ_TOOLS,
+        jsonSchema: ANSWER_SCHEMA,
+        model: "claude-window-model",
+      });
+      for (const config of configs.slice(1)) expect(config).toEqual(configs[0]);
+    });
+
+    it("keeps the fork when the open turn gave no structured reply: open has no use for it", async () => {
+      runtime.script("fork", {
+        isError: true,
+        errorKind: "no-structured-output",
+        errorMessage: "Failed to provide valid structured output after maximum retries",
+        sessionId: "fork-1",
+      });
+
+      const opened = await broker.open(NAME);
+
+      expect(store.getIncarnation(opened.handle)).toMatchObject({
+        forkSessionId: "fork-1",
+        status: "open",
+      });
+      expect(store.getSessionStates(OWNER).get(win.id)?.state).toBe("opened");
+      expect(discarded()).toEqual([]);
+    });
+
+    it("rejects an open with no structured reply when the fork reported no id", async () => {
+      runtime.script("fork", {
+        isError: true,
+        errorKind: "no-structured-output",
+        errorMessage: "Failed to provide valid structured output after maximum retries",
+        sessionId: "",
+      });
+
+      await expect(broker.open(NAME)).rejects.toThrow(
+        "open failed: Failed to provide valid structured output after maximum retries",
+      );
+      expect(store.listIncarnations({})).toEqual([]);
+      expect(discarded()).toEqual([]);
     });
 
     it("rejects an open that times out, discards what the fork wrote, and keeps nothing", async () => {
@@ -485,6 +542,20 @@ describe("Broker", () => {
         "ask failed: timed out after 300000 ms",
       );
       expect(store.getIncarnation(handle)?.forkSessionId).toBe("fork-1");
+    });
+
+    it("rejects a turn that gave no structured reply, unlike open", async () => {
+      const { handle } = await broker.open(NAME);
+      runtime.script("resume", {
+        isError: true,
+        errorKind: "no-structured-output",
+        errorMessage: "Failed to provide valid structured output after maximum retries",
+      });
+
+      await expect(broker.ask(handle, "q")).rejects.toThrow(
+        "ask failed: Failed to provide valid structured output after maximum retries",
+      );
+      expect(statusOf(handle)).toBe("open");
     });
 
     it("tells the caller to release a copy whose context is full", async () => {

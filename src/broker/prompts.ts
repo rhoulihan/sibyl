@@ -18,10 +18,11 @@ Another Claude session is asking you questions on its user's behalf. Each later 
  * The first turn of a new incarnation: the consult instruction, then a cheap reply that loads the
  * window into the prompt cache. The instruction goes in a user turn, not `--append-system-prompt`:
  * that flag has no effect with `--resume` (final review F1), and a user turn is written to the
- * fork's transcript, so every later turn still has it.
+ * fork's transcript, so every later turn still has it. The turn runs under `ANSWER_SCHEMA`, as
+ * every ask does (the broker's `consultTurn`), so the reply takes that shape; `open` ignores it.
  */
 export const openPrompt = (card: Card, snapshotDate: string) =>
-  `${consultInstruction(card, snapshotDate)}\n\nIf you understand, reply with the single word READY.`;
+  `${consultInstruction(card, snapshotDate)}\n\nIf you understand, reply with answer "READY", no citations, confidence "high" and outOfScope false.`;
 
 /**
  * One question to an open incarnation. The fixed prefix keeps a question that starts with `/` from

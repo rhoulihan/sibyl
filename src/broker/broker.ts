@@ -78,10 +78,8 @@ export class Broker {
 
     const result = await this.runtime.fork({
       sessionId: record.sessionId,
-      cwd: record.cwd,
       prompt: openPrompt(card, localDate(record.refreshedAt)),
-      tools: READ_TOOLS,
-      model: card.model,
+      ...consultTurn(record.cwd, card.model),
     });
     if (result.sessionId === record.sessionId) {
       // Never discard it or hand it out: it is the window itself.
@@ -89,7 +87,11 @@ export class Broker {
         `open failed: the fork reported the window's own session id ${record.sessionId}`,
       );
     }
-    if (result.isError) {
+    // The open turn runs under ANSWER_SCHEMA only to share the asks' cache prefix; open has no use
+    // for its reply. A fork that ran but gave no reply in the schema is kept as a good copy.
+    const forkedWithoutReply =
+      result.errorKind === "no-structured-output" && result.sessionId !== "";
+    if (result.isError && !forkedWithoutReply) {
       // A fork that failed after it started leaves a transcript behind.
       if (result.sessionId) await this.runtime.discard(result.sessionId);
       if (result.errorKind === "context-full") {
@@ -130,11 +132,8 @@ export class Broker {
       this.store.touchIncarnation(handle, this.now());
       const result = await this.runtime.resume({
         sessionId: incarnation.forkSessionId,
-        cwd: incarnation.cwd,
         prompt: askPrompt(question),
-        tools: READ_TOOLS,
-        jsonSchema: ANSWER_SCHEMA,
-        model: this.store.getWindow(incarnation.windowId)?.card.model,
+        ...consultTurn(incarnation.cwd, this.store.getWindow(incarnation.windowId)?.card.model),
       });
       this.store.touchIncarnation(handle, this.now());
       if (result.errorKind === "context-full") {
@@ -272,6 +271,17 @@ export class Broker {
     });
     return run;
   }
+}
+
+/**
+ * What every turn of an incarnation sends besides its session and prompt: the open turn and each
+ * ask send the same tools and the same `--json-schema`, which adds a tool of its own. The tools
+ * start the cached prompt prefix, so the window that the first turn of any copy writes to the
+ * prompt cache is read by every later turn of every copy; a turn with other tools or no schema
+ * would miss it and write the whole window again (the consult-cache fix).
+ */
+function consultTurn(cwd: string, model: string | undefined) {
+  return { cwd, tools: READ_TOOLS, jsonSchema: ANSWER_SCHEMA, model };
 }
 
 function sameBytes(a: string, b: string): boolean {
