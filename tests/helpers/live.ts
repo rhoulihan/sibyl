@@ -21,11 +21,17 @@ export const LOGIN_REFRESH_WARNING =
 export interface LiveSession {
   live: LiveHome;
   /**
-   * Restores this process's env, removes the live home and checks the guard: returns its report,
-   * and throws on any change to the real home or the repository's working trees. Prints
-   * `LOGIN_REFRESH_WARNING` to stderr first when a child refreshed the login in its temp copy.
+   * Restores this process's env, removes the live home (for a kept root: its `TMPDIR` and the
+   * credentials copy) and checks the guard: returns its report, and throws on any change to the
+   * real home or the repository's working trees. Prints `LOGIN_REFRESH_WARNING` to stderr first
+   * when a child refreshed the login in its temp copy.
    */
   end(): string[];
+  /**
+   * Checks the guard now, mid-run, and leaves the session running: returns its report, or throws
+   * `GUARD FAILED`. For a probe child that must be checked at once (the bench preflight).
+   */
+  check(): string[];
 }
 
 /**
@@ -35,19 +41,28 @@ export interface LiveSession {
  * repository's working trees. The keys the real user settings `env` block sets are removed from
  * this process's env meanwhile (`settingsEnvKeys`). Call `end()` after the last child
  * (`afterAll`, a `finally`); it restores every key.
+ * With `root`, the live home is persistent (`makeLiveHome`). The guard watches the real config
+ * dir for project dirs named after the live root, its `TMPDIR` and each of `extraLiveDirs` (a
+ * bench run root, whose workspaces children run in).
  * Tests pass a fake `realHome`, an `env` without `CLAUDE_CONFIG_DIR`, and a temp `repo`.
  */
 export function startLiveSession(
-  o: { realHome?: string; env?: NodeJS.ProcessEnv; repo?: string } = {},
+  o: {
+    realHome?: string;
+    env?: NodeJS.ProcessEnv;
+    repo?: string;
+    root?: string;
+    extraLiveDirs?: string[];
+  } = {},
 ): LiveSession {
-  const live = makeLiveHome({ realHome: o.realHome, env: o.env });
+  const live = makeLiveHome({ realHome: o.realHome, env: o.env, root: o.root });
   let guard: Guard;
   try {
     guard = startGuard({
       realHome: o.realHome,
       realConfigDir: realConfigDir(o.env, o.realHome),
       repo: o.repo,
-      liveDirs: [live.root, live.tmpDir],
+      liveDirs: [live.root, live.tmpDir, ...(o.extraLiveDirs ?? [])],
     });
   } catch (error) {
     live.cleanup();
@@ -73,6 +88,7 @@ export function startLiveSession(
       live.cleanup();
       return guard.check();
     },
+    check: () => guard.check(),
   };
 }
 

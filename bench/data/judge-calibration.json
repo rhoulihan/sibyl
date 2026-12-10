@@ -1,0 +1,44 @@
+[
+  {
+    "id": "cal-verbatim",
+    "question": "How many connections is the order-read connection pool sized at, and why?",
+    "expected": "40 connections, because the reporting replica allows at most 50 and 10 are reserved for migrations.",
+    "candidate": "40 connections, because the reporting replica allows at most 50 and 10 are reserved for migrations.",
+    "label": "match"
+  },
+  {
+    "id": "cal-unit",
+    "question": "What is the statement_timeout for reporting queries?",
+    "expected": "90 seconds",
+    "candidate": "Reporting queries run with statement_timeout set to one and a half minutes.",
+    "label": "match"
+  },
+  {
+    "id": "cal-extra",
+    "question": "Which table records Ferrolink webhook deliveries?",
+    "expected": "ferrolink_deliveries",
+    "candidate": "They go to the ferrolink_deliveries table. Each row keeps the delivery id, the attempt count and the last HTTP status the endpoint returned.",
+    "label": "match"
+  },
+  {
+    "id": "cal-missing",
+    "question": "How many times does the fulfilment worker retry a failed shipment call, and with what backoff?",
+    "expected": "4 retries, with exponential backoff starting at 500 milliseconds.",
+    "candidate": "It retries a failed shipment call 4 times.",
+    "label": "partial"
+  },
+  {
+    "id": "cal-unit-scope",
+    "question": "What is the Ferrolink API rate limit?",
+    "expected": "300 requests per minute per tenant",
+    "candidate": "300 requests per second per API key.",
+    "label": "miss"
+  },
+  {
+    "id": "cal-hedge",
+    "question": "Which index strategy did the performance work recommend for the customer-orders lookup?",
+    "expected": "The covering index, ix_orders_customer_cover.",
+    "candidate": "Either the covering index ix_orders_customer_cover or the composite index ix_orders_customer_created; I am not sure which one was kept.",
+    "label": "partial"
+  }
+]

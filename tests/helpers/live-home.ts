@@ -3,15 +3,17 @@ import {
   chmodSync,
   constants,
   copyFileSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
+  type Stats,
   statSync,
 } from "node:fs";
 import { userInfo } from "node:os";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { KEPT_VARS } from "../../src/isolation/run-env";
-import { readSettingsFile } from "../../src/isolation/settings";
+import { readSettingsFile, realPath } from "../../src/isolation/settings";
 import type { SpawnFn } from "../../src/runtime/claude-cli";
 
 // A throwaway home for every `claude` child a live test, live script or spike starts (incident
@@ -21,8 +23,14 @@ import type { SpawnFn } from "../../src/runtime/claude-cli";
 
 /** A child's throwaway home: `HOME`, `CLAUDE_CONFIG_DIR` and a short `TMPDIR`. */
 export interface LiveHome {
-  /** The private (0700) temp dir that holds `home/`. */
+  /** The private (0700) dir that holds `home/`: a fresh temp dir, or the caller's `root`. */
   root: string;
+  /**
+   * Whether `root` is kept: a persistent root the caller gave, reused across processes so that
+   * transcripts and project dirs survive. `cleanup()` then removes only `TMPDIR` and the
+   * credentials copy.
+   */
+  kept: boolean;
   /** The child's `HOME`: `<root>/home`. */
   home: string;
   /** The child's `CLAUDE_CONFIG_DIR`: `<home>/.claude`, holding only the credentials copy. */
@@ -42,7 +50,11 @@ export interface LiveHome {
   settingsEnvKeys: string[];
   /** Whether the credentials copy changed since it was made: a child refreshed its login. */
   credentialsChanged(): boolean;
-  /** Removes `root` and `tmpDir`. Idempotent; also runs on exit, SIGINT, SIGTERM and SIGHUP. */
+  /**
+   * Removes `root` and `tmpDir`; for a kept root, `tmpDir` and the credentials copy only (ruling
+   * Q5: no copy lingers between processes). Idempotent; also runs on exit, SIGINT, SIGTERM and
+   * SIGHUP.
+   */
   cleanup(): void;
 }
 
@@ -60,13 +72,24 @@ export function realConfigDir(env: NodeJS.ProcessEnv = process.env, home = realH
 }
 
 /**
- * Makes a throwaway home under `/tmp`: `<root>/home` with `.claude/` holding a 0600 copy of the
- * real config dir's credentials file (copied as a file, never read) and nothing else, and a short
- * `TMPDIR`. Reads only the key names of the real user settings `env` block. Throws, leaving
- * nothing behind, when there is no credentials file to copy or the settings file does not parse.
+ * Makes a throwaway home: `<root>/home` with `.claude/` holding a 0600 copy of the real config
+ * dir's credentials file (copied as a file, never read), and a fresh short `TMPDIR` under `/tmp`.
+ * Reads only the key names of the real user settings `env` block.
+ *
+ * Without `root`, the root is a fresh temp dir under `/tmp` holding nothing else, and cleanup
+ * removes it. With `root` (a persistent per-run home), the root must be absolute, outside the
+ * real home (its real path too), not a symlink and ours; it is made 0700 when missing, and an
+ * existing `home/.claude` is reused, so its transcripts survive. The credentials copy is replaced
+ * every time (unlink, copy, 0600) and deleted again by cleanup and the exit and signal handlers.
+ *
+ * Throws, leaving nothing behind but a kept root, when there is no credentials file to copy, the
+ * settings file does not parse, or the root is refused.
  */
-export function makeLiveHome(o: { realHome?: string; env?: NodeJS.ProcessEnv } = {}): LiveHome {
-  const configSource = realConfigDir(o.env ?? process.env, o.realHome ?? realHome());
+export function makeLiveHome(
+  o: { realHome?: string; env?: NodeJS.ProcessEnv; root?: string } = {},
+): LiveHome {
+  const real = o.realHome ?? realHome();
+  const configSource = realConfigDir(o.env ?? process.env, real);
   const source = join(configSource, CREDENTIALS);
   // Fails closed, naming only the path; values are never kept or printed.
   const envKeys = readSettingsFile(join(configSource, "settings.json"))?.envKeys ?? [];
@@ -74,8 +97,16 @@ export function makeLiveHome(o: { realHome?: string; env?: NodeJS.ProcessEnv } =
   const settingsEnvKeys = envKeys.filter(
     (key) => !KEPT_VARS.includes(key) && !overrides.includes(key),
   );
-  const root = mkdtempSync("/tmp/sibyl-live-");
+  const kept = o.root !== undefined;
+  // Refused before anything is made.
+  if (o.root !== undefined) checkLiveRoot(o.root, real);
+  const root = o.root ?? mkdtempSync("/tmp/sibyl-live-");
+  const home = join(root, "home");
+  const configDir = join(home, ".claude");
+  const target = join(configDir, CREDENTIALS);
   let tmpDir = "";
+  /** Set once this process made the copy: cleanup never unlinks a file it did not make. */
+  let copied = false;
   let done = false;
   const onExit = () => cleanup();
   const onSignal = (signal: NodeJS.Signals) => {
@@ -88,41 +119,156 @@ export function makeLiveHome(o: { realHome?: string; env?: NodeJS.ProcessEnv } =
     done = true;
     process.off("exit", onExit);
     for (const signal of SIGNALS) process.off(signal, onSignal);
-    rmSync(root, { recursive: true, force: true });
+    if (!kept) rmSync(root, { recursive: true, force: true });
+    else if (copied) removeCopy();
     if (tmpDir) rmSync(tmpDir, { recursive: true, force: true });
+  };
+  /**
+   * Deletes the kept root's credentials copy, only through dirs that are still real dirs of ours
+   * (never through a planted link), and never when it resolves to the real credentials (m2).
+   * Whatever it leaves, it says so on stderr (m3).
+   */
+  const removeCopy = () => {
+    const leave = (why: string) =>
+      process.stderr.write(`WARNING: left the live credentials copy ${target}: ${why}\n`);
+    const notOurs = [root, home, configDir].find((dir) => !isOwnDir(dir));
+    if (notOurs) leave(`${notOurs} is no longer a plain directory of ours`);
+    else if (sameFile(target, source)) leave("it resolves to the real credentials");
+    else rmSync(target, { force: true });
   };
   process.on("exit", onExit);
   for (const signal of SIGNALS) process.on(signal, onSignal);
 
-  const home = join(root, "home");
-  const configDir = join(home, ".claude");
-  const target = join(configDir, CREDENTIALS);
-  let copied: string;
+  let fresh: string;
   try {
     tmpDir = mkdtempSync("/tmp/sbl-");
-    mkdirSync(configDir, { recursive: true, mode: 0o700 });
+    if (kept) {
+      for (const dir of [root, home, configDir]) ownDir(dir);
+      // The parent's config dir may be this very one: unlinking the copy would delete the source.
+      if (sameFile(target, source)) {
+        throw new Error(`the credentials copy would replace its own source: ${source}`);
+      }
+      // A stale copy, or anything planted in its place, goes first: a link is removed, not
+      // followed, and the exclusive copy below never writes through one.
+      rmSync(target, { force: true });
+    } else {
+      mkdirSync(configDir, { recursive: true, mode: 0o700 });
+    }
     try {
       copyFileSync(source, target, constants.COPYFILE_EXCL);
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       throw new Error(`no credentials file at ${source} to copy into a live home (${code})`);
     }
+    copied = true;
     chmodSync(target, 0o600);
-    copied = fingerprint(target);
+    fresh = fingerprint(target);
   } catch (error) {
     cleanup();
     throw error;
   }
   return {
     root,
+    kept,
     home,
     configDir,
     tmpDir,
     env: { HOME: home, CLAUDE_CONFIG_DIR: configDir, TMPDIR: tmpDir },
     settingsEnvKeys,
-    credentialsChanged: () => fingerprint(target) !== copied,
+    credentialsChanged: () => fingerprint(target) !== fresh,
     cleanup,
   };
+}
+
+/** `dir` itself, its spelled path or its real path, is `parent` or inside it. */
+function within(dir: string, parent: string): boolean {
+  return dir === parent || dir.startsWith(parent.endsWith("/") ? parent : `${parent}/`);
+}
+
+/** Both spellings of `path`: resolved, and real (through its deepest existing ancestor). */
+function spellings(path: string): string[] {
+  return [...new Set([resolve(path), realPath(path)])];
+}
+
+function lstatOrUndefined(path: string): Stats | undefined {
+  try {
+    return lstatSync(path);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Throws unless `root` may hold a persistent live home: absolute, outside the real home `home`
+ * (by its spelled and its real path), and, when it exists, a real dir of ours, not a symlink.
+ */
+function checkLiveRoot(root: string, home: string): void {
+  const refuse = (why: string): never => {
+    throw new Error(`live root is ${why}: ${root}`);
+  };
+  if (!isAbsolute(root)) refuse("not absolute");
+  const homes = spellings(home);
+  if (spellings(root).some((path) => homes.some((h) => within(path, h)))) {
+    refuse("inside the real home");
+  }
+  const stat = lstatOrUndefined(root);
+  if (!stat) return;
+  if (stat.isSymbolicLink()) refuse("a symlink");
+  if (!stat.isDirectory()) refuse("not a directory");
+  const uid = process.getuid?.();
+  if (uid !== undefined && stat.uid !== uid) refuse(`owned by uid ${stat.uid}`);
+}
+
+/**
+ * Makes `dir` (0700) when missing; refuses it when it is a symlink, not a dir, or another
+ * user's; tightens it to 0700 when others can open it.
+ */
+function ownDir(dir: string): void {
+  let stat = lstatOrUndefined(dir);
+  if (!stat) {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    stat = lstatSync(dir);
+  }
+  const unsafe = (why: string) => new Error(`live home path ${dir} is ${why}`);
+  if (stat.isSymbolicLink()) throw unsafe("a symlink");
+  if (!stat.isDirectory()) throw unsafe("not a directory");
+  const uid = process.getuid?.();
+  if (uid !== undefined && stat.uid !== uid) throw unsafe(`owned by uid ${stat.uid}`);
+  if (stat.mode & 0o077) chmodSync(dir, 0o700);
+}
+
+/** Whether `a` and `b` are one file: the same real path (through links and linked dirs). */
+function sameFile(a: string, b: string): boolean {
+  return realPath(a) === realPath(b);
+}
+
+/** Whether `dir` is, right now, a real dir of ours: lstat, so a symlink to a dir is not one. */
+function isOwnDir(dir: string): boolean {
+  const stat = lstatOrUndefined(dir);
+  const uid = process.getuid?.();
+  return stat?.isDirectory() === true && (uid === undefined || stat.uid === uid);
+}
+
+/**
+ * Deletes a persistent live root and everything in it (`--clean`). Refuses a relative root, a
+ * symlink, a root inside the real home `home` and one that holds it, by spelled and by real path.
+ * A root that is already gone is fine.
+ */
+export function removeLiveRoot(root: string, home = realHome()): void {
+  const refuse = (why: string): never => {
+    throw new Error(`refusing to remove ${root}: ${why}`);
+  };
+  if (!isAbsolute(root)) refuse("not absolute");
+  if (lstatOrUndefined(root)?.isSymbolicLink()) refuse("a symlink");
+  const roots = spellings(root);
+  const homes = spellings(home);
+  if (roots.some((path) => homes.some((h) => within(path, h)))) {
+    refuse(`inside the real home ${home}`);
+  }
+  if (roots.some((path) => homes.some((h) => within(h, path)))) {
+    refuse(`it holds the real home ${home}`);
+  }
+  rmSync(root, { recursive: true, force: true });
 }
 
 /** The file's size and mtime: enough to see a change, and the credentials are never read. */

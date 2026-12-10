@@ -7,18 +7,20 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SCRUBBED_VARS } from "../../src/isolation/run-env";
 import { commit, initRepo } from "./git-repo";
 import { LOGIN_REFRESH_WARNING, seedEnv, startLiveSession } from "./live";
-import { assertLiveEnv, type LiveHome, makeLiveHome, realHome } from "./live-home";
+import { assertLiveEnv, type LiveHome, makeLiveHome, realHome, removeLiveRoot } from "./live-home";
 
 const HELPER = fileURLToPath(new URL("./live-home.ts", import.meta.url));
 const FAKE_CREDENTIALS = '{"fake":"not a real credential"}\n';
@@ -357,5 +359,339 @@ describe("startLiveSession", () => {
     expect(readFileSync(join(fakeHome, ".claude/.credentials.json"), "utf8")).toBe(
       FAKE_CREDENTIALS,
     );
+  });
+});
+
+describe("makeLiveHome with a persistent root", () => {
+  let fakeHome: string;
+  let base: string;
+  let made: LiveHome[];
+
+  const make = (root: string, env: NodeJS.ProcessEnv = {}) => {
+    const live = makeLiveHome({ realHome: fakeHome, env, root });
+    made.push(live);
+    return live;
+  };
+  const source = () => join(fakeHome, ".claude/.credentials.json");
+
+  beforeEach(() => {
+    fakeHome = realpathSync(mkdtempSync(join(tmpdir(), "sibyl-fake-home-")));
+    mkdirSync(join(fakeHome, ".claude"));
+    writeFileSync(source(), FAKE_CREDENTIALS, { mode: 0o644 });
+    // Where persistent roots go in these tests: outside the fake real home, removed afterwards.
+    base = realpathSync(mkdtempSync(join(tmpdir(), "sibyl-roots-")));
+    made = [];
+  });
+
+  afterEach(() => {
+    for (const live of made) live.cleanup();
+    for (const dir of [fakeHome, base]) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("with a root, a second home reuses it and keeps what the first left; cleanup keeps the root and removes TMPDIR", () => {
+    const root = join(base, "run-1", "live");
+    const first = make(root);
+    expect(first.kept).toBe(true);
+    expect(first.root).toBe(root);
+    expect(first.home).toBe(join(root, "home"));
+    expect(first.configDir).toBe(join(root, "home", ".claude"));
+    expect(first.tmpDir).toMatch(/^\/tmp\/sbl-[A-Za-z0-9]{6}$/);
+    for (const dir of [root, first.home, first.configDir, first.tmpDir]) {
+      expect(mode(dir), dir).toBe(0o700);
+    }
+    const transcript = join(first.configDir, "projects", "-ws", "s1.jsonl");
+    mkdirSync(dirname(transcript), { recursive: true });
+    writeFileSync(transcript, "{}\n");
+    first.cleanup();
+    expect(existsSync(first.tmpDir)).toBe(false);
+    expect(readFileSync(transcript, "utf8")).toBe("{}\n");
+
+    const second = make(root);
+    expect(second.configDir).toBe(first.configDir);
+    expect(second.tmpDir).not.toBe(first.tmpDir);
+    expect(readFileSync(transcript, "utf8")).toBe("{}\n");
+    second.cleanup();
+    expect(existsSync(second.tmpDir)).toBe(false);
+    expect(existsSync(root)).toBe(true);
+    expect(existsSync(transcript)).toBe(true);
+    const temp = makeLiveHome({ realHome: fakeHome, env: {} });
+    made.push(temp);
+    expect(temp.kept).toBe(false);
+  });
+
+  it("with a root, the credentials copy is replaced with the current source each time, mode 0600", () => {
+    const root = join(base, "live");
+    const first = make(root);
+    const copy = join(first.configDir, ".credentials.json");
+    expect(readFileSync(copy, "utf8")).toBe(FAKE_CREDENTIALS);
+    expect(mode(copy)).toBe(0o600);
+    // A child refreshed the copy; meanwhile the user logged in again in the real config dir.
+    writeFileSync(copy, "REFRESHED-IN-COPY");
+    writeFileSync(source(), "NEW-SOURCE");
+    first.cleanup();
+
+    const second = make(root);
+    expect(readFileSync(copy, "utf8")).toBe("NEW-SOURCE");
+    expect(mode(copy)).toBe(0o600);
+    expect(second.credentialsChanged()).toBe(false);
+    second.cleanup();
+
+    // A link planted where the copy goes is replaced, never written through.
+    const target = join(base, "elsewhere");
+    symlinkSync(target, copy);
+    make(root);
+    expect(lstatSync(copy).isSymbolicLink()).toBe(false);
+    expect(existsSync(target)).toBe(false);
+    expect(readFileSync(source(), "utf8")).toBe("NEW-SOURCE");
+  });
+
+  it("with a root, cleanup also deletes the credentials copy: none lingers between processes (Q5)", () => {
+    const live = make(join(base, "live"));
+    const copy = join(live.configDir, ".credentials.json");
+    expect(existsSync(copy)).toBe(true);
+    live.cleanup();
+    expect(existsSync(copy)).toBe(false);
+    expect(existsSync(live.configDir)).toBe(true);
+    expect(readFileSync(source(), "utf8")).toBe(FAKE_CREDENTIALS);
+  });
+
+  it("cleanup never unlinks through a link planted in place of the home after the copy, and says so (m3)", () => {
+    const live = make(join(base, "live"));
+    rmSync(live.home, { recursive: true });
+    symlinkSync(fakeHome, live.home);
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      live.cleanup();
+      expect(stderr.mock.calls.map(([text]) => String(text)).join("")).toMatch(
+        /WARNING: left the live credentials copy .*: .* is no longer a plain directory of ours/,
+      );
+    } finally {
+      stderr.mockRestore();
+    }
+    expect(readFileSync(source(), "utf8")).toBe(FAKE_CREDENTIALS);
+    expect(existsSync(live.tmpDir)).toBe(false);
+  });
+
+  it("never deletes the real credentials source: not as the copy's target, not at cleanup (m2)", () => {
+    // The parent's config dir is the live one itself: the copy would replace its own source.
+    const root = join(base, "self");
+    mkdirSync(join(root, "home/.claude"), { recursive: true, mode: 0o700 });
+    writeFileSync(join(root, "home/.claude/.credentials.json"), "SOURCE");
+    expect(() => make(root, { CLAUDE_CONFIG_DIR: join(root, "home/.claude") })).toThrow(
+      /the credentials copy would replace its own source/,
+    );
+    expect(readFileSync(join(root, "home/.claude/.credentials.json"), "utf8")).toBe("SOURCE");
+    // The copy swapped for a link to the source after it was made: left, with a warning.
+    const live = make(join(base, "live"));
+    const copy = join(live.configDir, ".credentials.json");
+    rmSync(copy);
+    symlinkSync(source(), copy);
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      live.cleanup();
+      expect(stderr.mock.calls.map(([text]) => String(text)).join("")).toMatch(
+        /WARNING: left the live credentials copy .*: it resolves to the real credentials/,
+      );
+    } finally {
+      stderr.mockRestore();
+    }
+    expect(lstatSync(copy).isSymbolicLink()).toBe(true);
+    expect(readFileSync(source(), "utf8")).toBe(FAKE_CREDENTIALS);
+  });
+
+  it("refuses a relative root, one inside the real home, and a symlinked root", () => {
+    const before = new Set(readdirSync("/tmp"));
+    const homeBefore = tree(fakeHome);
+    expect(() => make("relative/live")).toThrow(/live root is not absolute: relative\/live/);
+    expect(() => make(join(fakeHome, "live"))).toThrow(/live root is inside the real home/);
+    expect(() => make(fakeHome)).toThrow(/live root is inside the real home/);
+    // Through a symlinked parent, the real path is in the real home.
+    symlinkSync(fakeHome, join(base, "to-home"));
+    expect(() => make(join(base, "to-home", "live"))).toThrow(/live root is inside the real home/);
+    mkdirSync(join(base, "real"));
+    symlinkSync(join(base, "real"), join(base, "link"));
+    expect(() => make(join(base, "link"))).toThrow(/live root is a symlink/);
+    writeFileSync(join(base, "file"), "");
+    expect(() => make(join(base, "file"))).toThrow(/live root is not a directory/);
+    // A dir another user owns (root owns /usr).
+    expect(() => make("/usr")).toThrow(/live root is owned by uid 0/);
+    // A home or config dir planted as a link is refused too.
+    mkdirSync(join(base, "planted"));
+    symlinkSync(fakeHome, join(base, "planted", "home"));
+    expect(() => make(join(base, "planted"))).toThrow(/is a symlink/);
+    expect(readdirSync(join(base, "real"))).toEqual([]);
+    expect(tree(fakeHome)).toEqual(homeBefore);
+    const left = readdirSync("/tmp").filter((name) => !before.has(name));
+    expect(left.filter((name) => /^(sbl-|sibyl-live-)/.test(name))).toEqual([]);
+  });
+
+  it("creates a missing root 0700, and tightens an existing one that others can open", () => {
+    const fresh = join(base, "a", "b", "live");
+    make(fresh);
+    expect(mode(fresh)).toBe(0o700);
+    const open = join(base, "open");
+    mkdirSync(open, { mode: 0o755 });
+    make(open);
+    expect(mode(open)).toBe(0o700);
+  });
+
+  /** Runs a process that makes a live home in `root`, then ends it with `end`. */
+  async function endChild(root: string, end: "exit" | NodeJS.Signals) {
+    const code = [
+      `import { makeLiveHome } from ${JSON.stringify(HELPER)};`,
+      `const live = makeLiveHome({ realHome: ${JSON.stringify(fakeHome)}, env: {}, root: ${JSON.stringify(root)} });`,
+      "console.log(JSON.stringify({ configDir: live.configDir, tmpDir: live.tmpDir }));",
+      end === "exit"
+        ? 'process.stdin.once("data", () => process.exit(0));'
+        : "setInterval(() => {}, 1000);",
+    ].join("\n");
+    const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", code], {
+      stdio: ["pipe", "pipe", "inherit"],
+    });
+    const exited = new Promise((resolve) => child.on("exit", (_, sig) => resolve(sig)));
+    const dirs = await new Promise<{ configDir: string; tmpDir: string }>((resolve, reject) => {
+      let out = "";
+      child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+        out += chunk;
+        if (out.includes("\n")) resolve(JSON.parse(out));
+      });
+      child.on("error", reject);
+    });
+    expect(existsSync(join(dirs.configDir, ".credentials.json"))).toBe(true);
+    if (end === "exit") child.stdin.write("end\n");
+    else child.kill(end);
+    return { ...dirs, signal: await exited };
+  }
+
+  it("with a root, exit, SIGINT, SIGTERM and SIGHUP remove TMPDIR and the credentials copy and keep the root", async () => {
+    const ends = ["exit", "SIGINT", "SIGTERM", "SIGHUP"] as const;
+    const results = await Promise.all(ends.map((end) => endChild(join(base, end), end)));
+    for (const [i, result] of results.entries()) {
+      expect(existsSync(result.tmpDir), ends[i]).toBe(false);
+      expect(existsSync(join(result.configDir, ".credentials.json")), ends[i]).toBe(false);
+      expect(existsSync(result.configDir), ends[i]).toBe(true);
+      expect(result.signal, ends[i]).toBe(ends[i] === "exit" ? null : ends[i]);
+    }
+  }, 30_000);
+});
+
+describe("startLiveSession with a root", () => {
+  let fakeHome: string;
+  let base: string;
+  let repo: string;
+
+  beforeEach(() => {
+    fakeHome = realpathSync(mkdtempSync(join(tmpdir(), "sibyl-fake-home-")));
+    mkdirSync(join(fakeHome, ".claude/projects"), { recursive: true });
+    writeFileSync(join(fakeHome, ".claude/.credentials.json"), FAKE_CREDENTIALS);
+    base = realpathSync(mkdtempSync(join(tmpdir(), "sibyl-roots-")));
+    repo = mkdtempSync(join(tmpdir(), "sibyl-session-repo-"));
+    initRepo(repo);
+    commit(repo);
+  });
+
+  afterEach(() => {
+    for (const dir of [fakeHome, base, repo]) rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** The project dir name Claude Code gives a cwd: every non-alphanumeric character becomes `-`. */
+  const slug = (dir: string) => dir.replaceAll(/[^A-Za-z0-9]/g, "-");
+
+  it("end() keeps the root, removes TMPDIR and the credentials copy, and passes the guard", () => {
+    const root = join(base, "run", "live");
+    const session = startLiveSession({ realHome: fakeHome, env: {}, repo, root });
+    const { live } = session;
+    expect(process.env.HOME).toBe(live.home);
+    expect(live.kept).toBe(true);
+    expect(session.end()[0]).toMatch(/^GUARD PASS/);
+    expect(existsSync(root)).toBe(true);
+    expect(existsSync(live.tmpDir)).toBe(false);
+    expect(existsSync(join(live.configDir, ".credentials.json"))).toBe(false);
+  });
+
+  it("startLiveSession watches extraLiveDirs: a real project dir named after one fails end()", () => {
+    const benchRoot = join(base, "bench-run");
+    const leak = join(fakeHome, ".claude/projects", `${slug(benchRoot)}-ws-q-C`);
+    const unwatched = startLiveSession({
+      realHome: fakeHome,
+      env: {},
+      repo,
+      root: join(benchRoot, "live"),
+    });
+    mkdirSync(leak);
+    expect(unwatched.end()[0]).toMatch(/^GUARD PASS/);
+    rmSync(leak, { recursive: true });
+
+    const session = startLiveSession({
+      realHome: fakeHome,
+      env: {},
+      repo,
+      root: join(benchRoot, "live"),
+      extraLiveDirs: [benchRoot],
+    });
+    mkdirSync(leak);
+    expect(() => session.end()).toThrow(
+      new RegExp(`project dirs in the real Claude config dir: ${slug(benchRoot)}-ws-q-C`),
+    );
+  });
+
+  it("check() runs the guard mid-session and leaves the session running", () => {
+    const session = startLiveSession({ realHome: fakeHome, env: {}, repo, root: join(base, "l") });
+    try {
+      expect(session.check()[0]).toMatch(/^GUARD PASS/);
+      expect(process.env.HOME).toBe(session.live.home);
+      expect(existsSync(session.live.tmpDir)).toBe(true);
+      writeFileSync(join(fakeHome, ".npmrc"), "");
+      expect(() => session.check()).toThrow(/GUARD FAILED\ncreated in real HOME: \.npmrc/);
+      expect(process.env.HOME).toBe(session.live.home);
+      rmSync(join(fakeHome, ".npmrc"));
+      expect(session.check()[0]).toMatch(/^GUARD PASS/);
+    } finally {
+      session.end();
+    }
+  });
+});
+
+describe("removeLiveRoot", () => {
+  let fakeHome: string;
+  let base: string;
+
+  beforeEach(() => {
+    fakeHome = realpathSync(mkdtempSync(join(tmpdir(), "sibyl-fake-home-")));
+    writeFileSync(join(fakeHome, ".bashrc"), "# rc\n");
+    base = realpathSync(mkdtempSync(join(tmpdir(), "sibyl-roots-")));
+  });
+
+  afterEach(() => {
+    for (const dir of [fakeHome, base]) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("removeLiveRoot deletes the root and refuses one inside the real home", () => {
+    const root = join(base, "run");
+    mkdirSync(join(root, "live/home/.claude/projects"), { recursive: true });
+    writeFileSync(join(root, "live/home/.claude/projects/s.jsonl"), "{}");
+    removeLiveRoot(root, fakeHome);
+    expect(existsSync(root)).toBe(false);
+
+    const homeBefore = tree(fakeHome);
+    const inside = join(fakeHome, "run");
+    mkdirSync(inside);
+    expect(() => removeLiveRoot(inside, fakeHome)).toThrow(
+      /refusing to remove .*: inside the real home/,
+    );
+    expect(() => removeLiveRoot(fakeHome, fakeHome)).toThrow(/inside the real home/);
+    // A root that holds the real home would take it along.
+    expect(() => removeLiveRoot(dirname(fakeHome), fakeHome)).toThrow(/holds the real home/);
+    expect(() => removeLiveRoot("/", fakeHome)).toThrow(/holds the real home/);
+    expect(() => removeLiveRoot("run", fakeHome)).toThrow(/not absolute/);
+    symlinkSync(fakeHome, join(base, "to-home"));
+    expect(() => removeLiveRoot(join(base, "to-home"), fakeHome)).toThrow(/symlink/);
+    expect(() => removeLiveRoot(join(base, "to-home", "run"), fakeHome)).toThrow(
+      /inside the real home/,
+    );
+    rmSync(inside, { recursive: true });
+    expect(tree(fakeHome)).toEqual(homeBefore);
+    // A root that is already gone is fine.
+    expect(() => removeLiveRoot(join(base, "gone"), fakeHome)).not.toThrow();
   });
 });

@@ -64,10 +64,34 @@ describe("startGuard", () => {
     expect(() => g.check()).toThrow(/removed from real HOME: notes\.txt/);
   });
 
-  it("fails on a changed entry outside the allowlist", () => {
+  it("fails on a changed regular file outside the allowlist", () => {
     const g = guard();
     appendFileSync(join(home, "notes.txt"), "more");
     expect(() => g.check()).toThrow(/changed in real HOME: notes\.txt/);
+  });
+
+  it("only notes a changed directory outside the allowlist: tools change their state dirs", () => {
+    const g = guard();
+    writeFileSync(join(home, "docs/cache-entry"), "x");
+    const lines = g.check();
+    expect(lines[0]).toMatch(/^GUARD PASS/);
+    expect(lines).toContain("note: changed directories in real HOME (contents not watched): docs");
+  });
+
+  it("fails when an allowlisted entry changes type (m4)", () => {
+    const g = guard();
+    rmSync(join(home, ".bash_history"));
+    mkdirSync(join(home, ".bash_history"));
+    expect(() => g.check()).toThrow(/changed in real HOME: \.bash_history/);
+  });
+
+  it("fails when an entry changes type, a directory included", () => {
+    const g = guard();
+    rmSync(join(home, "notes.txt"));
+    mkdirSync(join(home, "notes.txt"));
+    rmSync(join(home, "docs"), { recursive: true });
+    writeFileSync(join(home, "docs"), "");
+    expect(() => g.check()).toThrow(/changed in real HOME: docs, notes\.txt/);
   });
 
   it("only notes a changed allowlisted entry", () => {
@@ -90,19 +114,19 @@ describe("startGuard", () => {
     );
   });
 
-  it("also only notes a changed entry named in SIBYL_GUARD_ALLOW", () => {
-    mkdirSync(join(home, ".toolstate"));
+  it("also only notes a changed file named in SIBYL_GUARD_ALLOW", () => {
+    writeFileSync(join(home, ".toolstate"), "a");
     vi.stubEnv("SIBYL_GUARD_ALLOW", " .toolstate , nested/dir,,");
     try {
       expect(guardAllowlist()).toEqual([...GUARD_ALLOWLIST, ".toolstate"]);
       const g = guard();
-      writeFileSync(join(home, ".toolstate/index"), "x");
+      appendFileSync(join(home, ".toolstate"), "b");
       expect(g.check()).toContain("note: changed by other live sessions (allowlisted): .toolstate");
     } finally {
       vi.unstubAllEnvs();
     }
     const strict = guard();
-    writeFileSync(join(home, ".toolstate/index2"), "y");
+    appendFileSync(join(home, ".toolstate"), "c");
     expect(() => strict.check()).toThrow(/changed in real HOME: \.toolstate/);
   });
 
@@ -120,6 +144,26 @@ describe("startGuard", () => {
     mkdirSync(join(repo, "ignored"));
     writeFileSync(join(repo, "ignored/x"), "");
     expect(() => h.check()).toThrow(/\+ !! ignored\/x/);
+  });
+
+  it("ignores the controller's .superpowers/ scratch dir at a worktree's top, and nothing else (m8)", () => {
+    // Ignored or not, a ledger the controller writes during a run is not the run's change.
+    writeFileSync(join(repo, ".gitignore"), "ignored/\n.superpowers/\n");
+    commit(repo);
+    const quiet = guard();
+    mkdirSync(join(repo, ".superpowers/sdd/run"), { recursive: true });
+    writeFileSync(join(repo, ".superpowers/sdd/run/progress.md"), "ledger\n");
+    mkdirSync(join(worktree, ".superpowers"), { recursive: true });
+    writeFileSync(join(worktree, ".superpowers/notes.md"), "untracked, not ignored there\n");
+    expect(quiet.check()[0]).toMatch(/^GUARD PASS/);
+    // Only at the top: the same name deeper down, or a look-alike at the top, still fails.
+    const deeper = guard();
+    mkdirSync(join(worktree, "sub/.superpowers"), { recursive: true });
+    writeFileSync(join(worktree, "sub/.superpowers/x"), "");
+    expect(() => deeper.check()).toThrow(/\+ \?\? sub\/\.superpowers\/x/);
+    const alike = guard();
+    writeFileSync(join(worktree, ".superpowers-x"), "");
+    expect(() => alike.check()).toThrow(/\+ \?\? \.superpowers-x/);
   });
 
   it("refuses to start when a worktree's git status fails: it would watch nothing", () => {

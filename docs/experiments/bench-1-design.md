@@ -1,10 +1,12 @@
 # Sibyl Bench 1: design
 
-**Status:** design approved 2026-12-09. Stage 1 (building the bench, offline) is in progress.
-**Results: pending.** This document will report them whichever way they come out.
+**Status:** design approved 2026-12-09; the bench was built and run. **Result: FAIL** under the
+pre-registered rule (full run `full-2`, 2026-12-10). The results are in [bench-1.md](bench-1.md).
 
-The bench harness is being built separately and is not part of this release. This document is the
-design it implements, with the changes ruled while planning it, each with its reason.
+The bench harness is in [`bench/`](../../bench/). This document is the design it implements, with
+the changes ruled while planning it, each with its reason. Changes made after this design (for
+example, the rewording of the prompts after a safeguard refusal) are disclosed in
+[bench-1.md](bench-1.md#limitations).
 
 ## 1. The question
 
@@ -124,8 +126,11 @@ real and needs that specialist's knowledge.
   ungraded item makes the run incomplete. A calibration gate of 6 hand-labelled items must agree
   before any judging.
 - **Cost:** tokens from the CLI's JSON usage for every call tagged to an answer, A's incarnations
-  included, combined with relative price weights (input 1, cache write 1.25, cache read 0.1,
-  output 5; to be checked against current pricing before the pilot). Wall time per answer.
+  included, combined with relative price weights (Claude Opus 5.5 list prices, checked on
+  2026-12-09 at platform.claude.com/docs/en/about-claude/pricing: input 1, 5-minute cache write
+  1.25, 1-hour cache write 2.0, cache read 0.05, output 5; a cache write the CLI does not split by
+  TTL is weighted 2.0). Wall time per answer; A's cost is also split into answers whose windows
+  opened cold and warm.
 - **Build cost:** the tokens spent before any question is asked, reported separately: the
   specialist sessions, the handoff notes, registering the windows and the generalist session,
   plus R extraction and judging. Per-answer cost alone would hide what each arm needed built.
@@ -209,7 +214,7 @@ the owner decides whether to run the full bench.
 | `--effort medium` for every child | the same effort everywhere keeps the comparison fair and cheaper; it is what children got by default in S2 | absolute scores may be lower than at a higher effort |
 | Arm D reads **rendered text** transcripts, not raw JSONL | the strongest honest form of "search the transcripts" | none: it only makes the baseline harder to beat |
 | Pilot tasks count only the functional and Performance tests | no arm can know the other specialist's constraint in a one-specialist pilot | the pilot's task signal is partial |
-| The cost weights are provisional | they are relative price ratios, to be checked against current pricing before the pilot | the cost clause could flip |
+| The cost weights are list prices, verified: input 1, 5-minute cache write 1.25, 1-hour cache write 2.0, cache read 0.05, output 5 (platform.claude.com/docs/en/about-claude/pricing, checked 2026-12-09); a cache write the CLI does not split by TTL is weighted 2.0 | they are relative price ratios from the published pricing; the dearer reading of an unsplit write counts against arm A, the arm that writes the most cache | the subscription bills otherwise; the cost clause is about list prices |
 | The guard on long runs: creating or removing a real-home entry always fails; a changed directory becomes a note; a changed file fails unless allowlisted | multi-hour runs see normal activity in directories such as caches; new or changed dotfiles are the incident class | a write deep inside an existing directory is not caught (it never was) |
 
 ## 10. Known limits
@@ -221,8 +226,8 @@ the owner decides whether to run the full bench.
 - A few tool facts are identifiers that a determined agent might find by grep; they are exempted
   by name in the no-literal test, and the write-up lists them.
 
-## Results: pending
+## Results
 
-The pilot and the full run have not happened yet. Their verdicts, rates per arm and question
-type, routing accuracy, costs and every recorded error will be reported here, whichever way they
-come out.
+Reported in [bench-1.md](bench-1.md#results): the verdict, rates per arm and question type,
+routing, costs, the pilot and the abandoned first full run. The full run's formal verdict is
+**FAIL**.

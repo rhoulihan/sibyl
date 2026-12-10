@@ -20,7 +20,10 @@
     "check": "npm run build && npm run typecheck && npm run lint && npm run test && npm run check:dist && npm run check:notices",
     "notices": "tsx scripts/third-party-notices.ts",
     "check:notices": "tsx scripts/third-party-notices.ts --check",
-    "check:dist": "git diff --quiet -- dist && test -z \"$(git ls-files --others --exclude-standard -- dist)\" || (echo 'dist/ is not the build of src/: stage or commit the rebuilt dist/' >&2; exit 1)"
+    "check:dist": "git diff --quiet -- dist && test -z \"$(git ls-files --others --exclude-standard -- dist)\" || (echo 'dist/ is not the build of src/: stage or commit the rebuilt dist/' >&2; exit 1)",
+    "bench:gen": "tsx bench/gen.ts",
+    "bench:live": "node --disable-warning=ExperimentalWarning --experimental-strip-types bench/live.ts",
+    "bench:report": "tsx --disable-warning=ExperimentalWarning bench/report.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",

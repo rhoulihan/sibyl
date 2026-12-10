@@ -10,7 +10,8 @@ import { realConfigDir, realHome } from "./live-home";
 
 /**
  * Real-home entries that other live Claude Code sessions change on their own. A change to one is
- * noted, not fatal; creating or removing one still fails.
+ * noted, not fatal; creating or removing one still fails. (Every changed directory is only noted
+ * anyway, so the list matters for regular files.)
  */
 export const GUARD_ALLOWLIST: readonly string[] = [
   ".claude",
@@ -21,6 +22,12 @@ export const GUARD_ALLOWLIST: readonly string[] = [
   ".lesshst",
   ".viminfo",
 ];
+
+/**
+ * The note that real-home directories changed (ruling Q8). The preflight fails on it right after
+ * its sandbox probe, so both match on this one text.
+ */
+export const CHANGED_DIRS_NOTE = "note: changed directories in real HOME (contents not watched)";
 
 /**
  * `GUARD_ALLOWLIST` plus the comma-separated top-level names in `SIBYL_GUARD_ALLOW`: the state
@@ -40,10 +47,15 @@ const THIS_REPO = fileURLToPath(new URL("../..", import.meta.url));
 
 export interface Guard {
   /**
-   * Diffs against the snapshot. Throws `GUARD FAILED` with every failure on any created or
-   * removed real-home entry, a changed one outside `guardAllowlist()`, any working-tree change, a
-   * `git status` that fails now, or a project dir for a live dir in the real Claude config dir.
-   * Else returns the report: `GUARD PASS …`, then a note on allowlisted changes.
+   * Diffs against the snapshot; may be called more than once. Throws `GUARD FAILED` with every
+   * failure on any created or removed real-home entry, a changed one outside `guardAllowlist()`
+   * that is not a directory both times, any working-tree change, a `git status` that fails now, or
+   * a project dir for a live dir in the real Claude config dir. Else returns the report:
+   * `GUARD PASS …`, then a note on allowlisted changes and one on changed directories.
+   *
+   * A changed directory is only noted (ruling Q8): long runs see tools touch their own state
+   * dirs (`~/.npm`, `~/.cache`), and the incident class, a new or changed dotfile, stays fatal. A
+   * write deep inside an existing directory was never caught by a top-level snapshot.
    */
   check(): string[];
 }
@@ -92,18 +104,30 @@ export function startGuard(o: GuardOptions = {}): Guard {
       const failures: string[] = [];
       const notes: string[] = [];
       const homeAfter = snapshotHome(home);
-      const created = [...homeAfter.keys()].filter((name) => !homeBefore.has(name));
-      const removed = [...homeBefore.keys()].filter((name) => !homeAfter.has(name));
-      const changed = [...homeAfter.keys()].filter(
-        (name) => homeBefore.has(name) && homeBefore.get(name) !== homeAfter.get(name),
+      const created = [...homeAfter.keys()].sort().filter((name) => !homeBefore.has(name));
+      const removed = [...homeBefore.keys()].sort().filter((name) => !homeAfter.has(name));
+      const changed = [...homeAfter.keys()]
+        .sort()
+        .filter((name) => homeBefore.has(name) && homeBefore.get(name) !== homeAfter.get(name));
+      const typeOf = (snapshot: Map<string, string>, name: string) =>
+        snapshot.get(name)?.split(" ")[0];
+      // An allowlisted entry may change, but never change type (a file become a dir, say: m4).
+      const allowed = changed.filter(
+        (name) => allowlist.includes(name) && typeOf(homeBefore, name) === typeOf(homeAfter, name),
       );
-      const allowed = changed.filter((name) => allowlist.includes(name));
-      const hard = changed.filter((name) => !allowlist.includes(name));
+      const isDir = (snapshot: Map<string, string>, name: string) => typeOf(snapshot, name) === "d";
+      const dirs = changed.filter(
+        (name) => !allowlist.includes(name) && isDir(homeBefore, name) && isDir(homeAfter, name),
+      );
+      const hard = changed.filter((name) => !allowed.includes(name) && !dirs.includes(name));
       if (created.length) failures.push(`created in real HOME: ${created.join(", ")}`);
       if (removed.length) failures.push(`removed from real HOME: ${removed.join(", ")}`);
       if (hard.length) failures.push(`changed in real HOME: ${hard.join(", ")}`);
       if (allowed.length) {
         notes.push(`note: changed by other live sessions (allowlisted): ${allowed.join(", ")}`);
+      }
+      if (dirs.length) {
+        notes.push(`${CHANGED_DIRS_NOTE}: ${dirs.join(", ")}`);
       }
       for (const [tree, before] of treesBefore) {
         let after: string[];
@@ -166,9 +190,15 @@ function worktrees(repo: string, env: NodeJS.ProcessEnv): string[] {
 }
 
 /**
- * `git status --porcelain --ignored --untracked-files=all` without node_modules entries, read
- * without taking the index lock (`--no-optional-locks`), so the guard itself writes nothing.
- * Throws when git fails.
+ * The controller's scratch dir at a worktree's top (ruling m8): its ledger may be written while a
+ * live run is under way, and is never a run's change. Only this top-level dir is passed over.
+ */
+const SCRATCH_DIR = /^\.superpowers(\/|$)/;
+
+/**
+ * `git status --porcelain --ignored --untracked-files=all` without node_modules entries and the
+ * controller's top-level `.superpowers/` (`SCRATCH_DIR`), read without taking the index lock
+ * (`--no-optional-locks`), so the guard itself writes nothing. Throws when git fails.
  */
 function treeStatus(tree: string, env: NodeJS.ProcessEnv): string[] {
   const out = git(
@@ -183,11 +213,11 @@ function treeStatus(tree: string, env: NodeJS.ProcessEnv): string[] {
     ],
     env,
   );
-  return out
-    .split("\n")
-    .filter(
-      (line) => line !== "" && !/(^|\/)node_modules(\/|$)/.test(line.slice(3).replace(/^"/, "")),
-    );
+  return out.split("\n").filter((line) => {
+    if (line === "") return false;
+    const path = line.slice(3).replace(/^"/, "");
+    return !/(^|\/)node_modules(\/|$)/.test(path) && !SCRATCH_DIR.test(path);
+  });
 }
 
 /** `git status failed in <tree>: <git's first stderr line>`. */

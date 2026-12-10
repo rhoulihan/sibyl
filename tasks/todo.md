@@ -48,3 +48,37 @@ Plan: `docs/superpowers/plans/2026-12-08-sibyl-phase2.md` · Spec: `docs/superpo
 - [ ] 13. Refresh
 - [ ] 14. Authoring tools, `/sibyl:ctx` commands, skill, README
 - [ ] 15. Live end-to-end verification
+
+## Bench 1
+
+Plan: `docs/superpowers/plans/2026-12-09-sibyl-bench-1.md` · Write-up: `docs/experiments/bench-1.md`
+
+Stage 1, the bench (offline; no `claude` child runs):
+
+- [x] 1. Scaffold, seeded RNG, token estimate, core types
+- [x] 2. World model and fact registry
+- [x] 3. KB composer, and the Performance and Data KBs
+- [x] 4. Reliability and Integrations KBs
+- [x] 5. Fixture repo and tools
+- [x] 6. Coordinator tasks with hidden tests
+- [x] 7. Questions and specialist scripts
+- [x] 8. Generate, corpus files, lock, and whole-corpus checks
+- [x] 9. Live harness: persistent home, extra live dirs, bench scan
+- [x] 10. Run layout, scope, state, workspaces, transcript tools
+- [x] 11. Launch layer: benchSpawn, metering, runtimes, the MCP server entry
+- [x] 12. Build step: specialists and the generalist
+- [x] 13. Register windows and arm A0
+- [x] 14. Arms B, C and D (questions)
+- [x] 15. Arm A coordinator
+- [x] 16. Task runner and sandboxed grading
+- [x] 17. Scoring: R ground truth, calibration and judging
+- [x] 18. Metrics, verdict and report
+- [x] 19. Live entry, the write-up skeleton, todo
+
+- [x] Stage 2, pilot: `pilot-1` (2026-12-09), PILOT SIGNAL: FAIL; spot check (4 entries) accepted
+      by the owner. Its consult cost exposed the cache bug fixed in Sibyl 0.1.2 before the full run.
+- [x] Stage 3, full run: `full-1` abandoned on a safeguard refusal (prompts reworded, corpus
+      re-locked); `full-2` (2026-12-10) formal verdict **FAIL**; spot check (10 entries) reviewed
+      and confirmed by the owner.
+- [x] Stage 4, write-up: `docs/experiments/bench-1.md`, the reports in `docs/experiments/results/`,
+      and the README's Results section.

@@ -1,4 +1,13 @@
-import { readdirSync, readFileSync } from "node:fs";
+import {
+  type Dirent,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -7,7 +16,7 @@ import { describe, expect, it } from "vitest";
  * Regression guard for the 2026-12-09 incident (tasks/lessons.md, S1 C18): a `claude` child run
  * against the real home left zero-byte dotfiles there. A source-text scan, no live call:
  *
- * - Scanned: every `tests/**\/*.live.test.ts` and every `scripts/**\/*.ts`.
+ * - Scanned: every `tests/**\/*.live.test.ts`, every `scripts/**\/*.ts` and every `bench/**\/*.ts`.
  * - A file launches `claude` when, outside comments, it constructs or extends
  *   `ClaudeCliRuntime`, names `claudeBin`, or passes a literal `"claude"` to `spawn`,
  *   `spawnSync`, `exec`, `execSync`, `execFile` or `execFileSync`.
@@ -46,16 +55,24 @@ function violation(source: string): string | null {
   return missing.length > 0 ? `launches claude without ${missing.join(" and ")}` : null;
 }
 
-/** The files the guard scans, relative to the repo root. */
-function scanned(): string[] {
-  const under = (dir: string, keep: (name: string) => boolean) =>
-    readdirSync(join(ROOT, dir), { recursive: true, withFileTypes: true })
+/** The files the guard scans, relative to `root` (default: this repo). A missing dir has none. */
+function scanned(root = ROOT): string[] {
+  const under = (dir: string, keep: (name: string) => boolean) => {
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(join(root, dir), { recursive: true, withFileTypes: true });
+    } catch {
+      return [];
+    }
+    return entries
       .filter((entry) => entry.isFile() && keep(entry.name))
-      .map((entry) => relative(ROOT, join(entry.parentPath, entry.name)))
+      .map((entry) => relative(root, join(entry.parentPath, entry.name)))
       .filter((path) => !path.split("/").includes("node_modules"));
+  };
   return [
     ...under("tests", (name) => name.endsWith(".live.test.ts")),
     ...under("scripts", (name) => name.endsWith(".ts")),
+    ...under("bench", (name) => name.endsWith(".ts")),
   ].sort();
 }
 
@@ -66,10 +83,36 @@ describe("every live test and script runs claude on the live harness", () => {
     return LAUNCHES.some((pattern) => pattern.test(text));
   });
 
+  it("scans the bench sources", () => {
+    expect(files).toEqual(expect.arrayContaining(["bench/gen.ts", "bench/src/generate.ts"]));
+  });
+
+  it("reports a bench source that launches claude without the harness", () => {
+    const root = mkdtempSync(join(tmpdir(), "sibyl-scan-"));
+    try {
+      mkdirSync(join(root, "bench/src/steps"), { recursive: true });
+      const source = [
+        'import { ClaudeCliRuntime } from "../../../src/runtime/claude-cli";',
+        "export const rt = new ClaudeCliRuntime(config);",
+      ].join("\n");
+      writeFileSync(join(root, "bench/src/steps/x.ts"), source);
+      writeFileSync(join(root, "bench/notes.md"), "new ClaudeCliRuntime(config)");
+      expect(scanned(root)).toEqual(["bench/src/steps/x.ts"]);
+      expect(violation(readFileSync(join(root, "bench/src/steps/x.ts"), "utf8"))).toMatch(
+        /^launches claude without liveSpawn/,
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("finds the live files that launch claude", () => {
     // Not an allowlist: a sanity check that the scan sees the files it guards.
     expect(launching).toEqual(
       expect.arrayContaining([
+        "bench/run-live.ts",
+        "bench/src/harness/mcp-server.ts",
+        "bench/src/harness/runtimes.ts",
         "scripts/e2e-live.ts",
         "scripts/e2e/sandbox-probe.ts",
         "tests/broker/broker.live.test.ts",

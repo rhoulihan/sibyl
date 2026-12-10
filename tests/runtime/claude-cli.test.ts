@@ -1,5 +1,4 @@
-import { type ChildProcess, type SpawnOptions, spawn } from "node:child_process";
-import { EventEmitter } from "node:events";
+import { spawn } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -13,8 +12,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { PassThrough } from "node:stream";
-import { finished } from "node:stream/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Config, DEFAULT_CONFIG } from "../../src/core/config";
 import { type IsolationContext, privateTmpRoot } from "../../src/isolation/run-env";
@@ -26,64 +23,7 @@ import {
   type SpawnFn,
 } from "../../src/runtime/claude-cli";
 import { READ_TOOLS, type RunOptions } from "../../src/runtime/types";
-
-const fixtureStdout = readFileSync(new URL("../fixtures/cli/result.json", import.meta.url), "utf8");
-
-/** Stands in for the `claude` child process: the test decides what it prints and how it exits. */
-class FakeChild extends EventEmitter {
-  readonly stdin = new PassThrough();
-  readonly stdout = new PassThrough();
-  readonly stderr = new PassThrough();
-  stdinText = "";
-  /** Every signal `kill` was called with, in order. */
-  readonly signals: (NodeJS.Signals | number | undefined)[] = [];
-  /** Whether a kill closes the child, as it does a real one that does not ignore it. */
-  closesOnKill = true;
-
-  constructor() {
-    super();
-    this.stdin.setEncoding("utf8");
-    this.stdin.on("data", (chunk: string) => {
-      this.stdinText += chunk;
-    });
-  }
-
-  kill(signal?: NodeJS.Signals | number): boolean {
-    this.signals.push(signal);
-    if (this.closesOnKill) setImmediate(() => this.emit("close", null, signal));
-    return true;
-  }
-
-  /** Prints, then closes like a real child: `close` comes after both output streams end. */
-  async exit(code: number | null, stdout = "", stderr = ""): Promise<void> {
-    this.stdout.end(stdout);
-    this.stderr.end(stderr);
-    await Promise.all([finished(this.stdout), finished(this.stderr)]);
-    this.emit("close", code, null);
-  }
-}
-
-interface SpawnCall {
-  command: string;
-  args: readonly string[];
-  options: SpawnOptions;
-  child: FakeChild;
-}
-
-/** A spawn function whose children run `behave`; unless told otherwise they print the fixture. */
-function fakeSpawn(
-  behave: (child: FakeChild, call: SpawnCall) => void = (child) => child.exit(0, fixtureStdout),
-) {
-  const calls: SpawnCall[] = [];
-  const spawnFn = (command: string, args: readonly string[], options: SpawnOptions) => {
-    const child = new FakeChild();
-    const call = { command, args, options, child };
-    calls.push(call);
-    setImmediate(() => behave(child, call));
-    return child as unknown as ChildProcess;
-  };
-  return { calls, spawnFn };
-}
+import { type FakeChild, fakeSpawn, fixtureStdout, type SpawnCall } from "../helpers/fake-spawn";
 
 const config: Config = { ...DEFAULT_CONFIG, timeoutMs: 5000 };
 const AVAILABLE = { available: true, reason: null };

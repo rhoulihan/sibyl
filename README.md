@@ -4,16 +4,17 @@
 compacting.**
 
 > **Status, in one line:** Phase 1 works and is tested (version 0.1.2). Sibyl Bench 1, a
-> pre-registered comparison, found that consulting saved windows does **not** beat simpler
-> alternatives: searching the session transcripts matched or beat it at about half the cost.
-> Further building is paused. See [Results](#results) and [Status](#status-stated-honestly).
+> pre-registered comparison, gave the formal verdict **FAIL**: consulting saved windows does not
+> beat simpler alternatives, and searching the session transcripts matched or beat it on every
+> question type at less than half the cost per answer. Further building is paused. See
+> [Results](#results) and [Status](#status-stated-honestly).
 
 - [What Sibyl is](#what-sibyl-is)
 - [Why](#why)
 - [How it works](#how-it-works-phase-1-shipped)
 - [Security model](#security-model)
 - [Status, stated honestly](#status-stated-honestly)
-- [How we're validating it: Sibyl Bench 1](#how-were-validating-it-sibyl-bench-1)
+- [How we validated it: Sibyl Bench 1](#how-we-validated-it-sibyl-bench-1)
 - [Install and use](#install-and-use)
 - [Why the name](#why-the-name)
 - [Docs](#docs)
@@ -132,25 +133,27 @@ the placeholder cleanup above comes from the same incident.
 |---|---|
 | **Phase 1:** register, suggest, consult, attach, release | Shipped (0.1.1); consult cache fix in 0.1.2 |
 | **Hardening** of Phase 1: the isolation layer above, process groups, placeholder cleanup, the guarded live-test harness | Shipped (0.1.1) |
-| **Sibyl Bench 1** | Pilot and full run done; Sibyl does not pass ([results](#results)); formal verdict waits on the R spot check |
+| **Sibyl Bench 1** | Pilot and full run done; formal verdict **FAIL** ([results](#results), [write-up](docs/experiments/bench-1.md), [code](bench/)) |
 | **Phase 2:** distill, recovery distill, recipes, background jobs, the permission and sandbox layer | [Designed](docs/superpowers/specs/2026-12-08-sibyl-phases-2-4-design.md), partly built (permission-rule parsing and lint, the isolation environment, the answer judge), then **paused** |
 | **Phases 3–4:** save on release, versions, size budgets, workers | Designed, **frozen** |
 
-**Why the pause.** An external critical review concluded that nothing yet measures whether
+**Why the pause.** An external critical review concluded that nothing measured whether
 consulting a saved window beats the obvious alternatives: well-kept docs, searching the raw
-transcript, or one session that compacts. The mechanics are measured (latency, isolation, the
-answer judge); the value is not. And a consult of a large window is not free: opening one loads
+transcript, or one session that compacts. The mechanics were measured (latency, isolation, the
+answer judge); the value was not. And a consult of a large window is not free: opening one loads
 all of its tokens into a new fork. In the Phase 1 spike, a cold open of a 301K-token window wrote
 about 282K tokens to the prompt cache, and the next question read about 288K back. On a
 subscription that is rate-limit headroom. Since 0.1.2, later opens of a window and all
 questions read it from the 1-hour cache, while registration and attach each write it once.
 
-So the project validates before it builds further.
+So the project paused to validate before building further. Sibyl Bench 1 has now measured the
+value, and its verdict is FAIL ([results](#results)), so the pause stands.
 
-## How we're validating it: Sibyl Bench 1
+## How we validated it: Sibyl Bench 1
 
 Sibyl Bench 1 is a pre-registered comparison. The full design is in
-[`docs/experiments/bench-1-design.md`](docs/experiments/bench-1-design.md).
+[`docs/experiments/bench-1-design.md`](docs/experiments/bench-1-design.md), the results write-up in
+[`docs/experiments/bench-1.md`](docs/experiments/bench-1.md) and the code in [`bench/`](bench/).
 
 ![Sibyl Bench 1: four specialist sessions feed arms A and A0 through saved windows, C through handoff notes and D through transcripts; a generalist session that compacts feeds B; all five are graded the same way against rules fixed in advance](docs/images/bench-arms.svg)
 
@@ -191,8 +194,8 @@ counts.
   R and X.
 - **Narrow:** anything in between; narrow Sibyl to where it wins.
 
-A pilot with the Performance specialist alone runs first. It reports its numbers and the
-projected cost of the full run, and the owner then decides whether to run the full bench.
+A pilot with the Performance specialist alone ran first. It reported its numbers and the
+projected cost of the full run, and the owner then decided whether to run the full bench.
 
 ### Results
 
@@ -212,11 +215,10 @@ Weighted tokens per answer (input 1, 1-hour cache write 2, cache read 0.05, outp
 B 54K–75K, C 35K–49K, D 36K–66K. The whole run cost about 64M weighted tokens, about $258 at API
 prices.
 
-**Against the pre-registered rule, Sibyl does not pass, and on these numbers the rule says
-fail.** A had to beat the best other arm by 15 points on R, X and tasks. It trails D by 31 points
-on R and C by 16 points on X, leads on tasks by only 12.5, and costs more than C per T answer. A
-pass is ruled out whatever the remaining check finds; the formal verdict waits only on the human
-spot check of the R ground truth, which could move the R column.
+**Against the pre-registered rule, the formal verdict is FAIL.** A had to beat the best other arm
+by 15 points on R, X and tasks. It trails D by 31 points on R and C by 16 points on X, leads on
+tasks by only 12.5, and costs more than C per T answer. Every clause is decided: the owner
+reviewed the spot check of the R ground truth and confirmed all 10 entries.
 
 What the data says:
 
@@ -232,8 +234,10 @@ What the data says:
 
 Limits of this evidence: the corpus is invented and generated from templates; K is at the
 ceiling for every arm; R has 8 questions and tasks 4, so those columns move in large steps. The
-benchmark's code and full write-up, with every disclosed limitation, will be published with the
-formal verdict.
+benchmark's code is in [`bench/`](bench/). The full write-up, with every disclosed limitation, is
+[`docs/experiments/bench-1.md`](docs/experiments/bench-1.md), and the run reports are
+[`full-2`](docs/experiments/results/full-2-report.md) (the full run) and
+[`pilot-1`](docs/experiments/results/pilot-1-report.md) (the pilot).
 
 **What happens next.** As pre-registered, the evidence points away from consulting saved windows
 and toward keeping session transcripts searchable, with judge-verified handoff docs alongside
@@ -257,6 +261,25 @@ them. Further building on Sibyl stays paused.
   working session that had Bash and Edit, the tool list changes and the API drops that session's
   hidden reasoning (thinking) blocks, so copies answer from the visible transcript only.
 
+### Reproduce it
+
+Requirements: Linux with `bubblewrap` and `socat`, Node.js 22.13 or later, and the `claude` CLI
+logged in to a Claude subscription.
+
+```sh
+npm install
+npm run bench:gen -- --check-lock                                # the corpus matches the lock
+SIBYL_LIVE=1 npm run bench:live -- --run-id <id> --mode pilot    # or --mode full
+npm run bench:report -- --run-id <id>                            # after the R spot check
+```
+
+A run launches real `claude` sessions for hours and spends real subscription usage: the full run
+took about 64M weighted tokens. Every child runs in a throwaway home inside the guard described
+above. Results go to `~/sibyl-bench-results/<id>`, including the spot-check sheet
+(`spot-check.md`) to tick before the report. The details, including pausing, resuming and what
+not to run on the machine during a run, are in
+[`docs/experiments/bench-1.md`](docs/experiments/bench-1.md#how-to-reproduce).
+
 ## Install and use
 
 ### Requirements
@@ -267,8 +290,9 @@ them. Further building on Sibyl stays paused.
   built-in `node:sqlite` and has no native dependencies. If an older `node` comes first there
   (nvm set up only for interactive shells, say), the hooks and the server fail with
   `bad option: --disable-warning`.
-- `bubblewrap` and `socat` only for future sandboxed runs (Phase 2 recipes and workers). Phase 1
-  copies have no shell, so they do not need the sandbox.
+- `bubblewrap` and `socat` only for sandboxed runs: the benchmark ([Reproduce it](#reproduce-it))
+  and, later, Phase 2 recipes and workers. Phase 1 copies have no shell, so they do not need the
+  sandbox.
 
 ### Install
 
@@ -360,6 +384,9 @@ npm run check   # build, typecheck, lint, tests, then a check that dist/ is the 
 Users run the committed `dist/`, so commit the rebuilt `dist/` with every source change;
 `npm run check` fails while `dist/` differs from what is staged.
 
+Clone the repo outside `/tmp`: some bench tests run sealed with a private `/tmp`, which would hide a
+checkout that lives there.
+
 Live tests run the real `claude` CLI on your subscription, each child in a throwaway home inside
 the guard described above, and delete every session they create:
 
@@ -395,9 +422,12 @@ followed.
 | [`docs/spikes/phase2-s3-judge.md`](docs/spikes/phase2-s3-judge.md) | S3: the answer judge on 78 labelled cases: no false match in 372 graded trials, no rejected correct answer in 270 |
 | [`docs/spikes/guarded-run.sh`](docs/spikes/guarded-run.sh) | The template every spike that starts `claude` children runs from |
 | [`docs/phase1-verification.md`](docs/phase1-verification.md) | Phase 1's live verification: the headless end-to-end run, the interactive run, the fix-wave probes |
-| [`docs/superpowers/plans/`](docs/superpowers/plans/) | The Phase 1 and Phase 2 implementation plans, and the controller's rulings during the Phase 2 build |
+| [`docs/superpowers/plans/`](docs/superpowers/plans/) | The Phase 1, Phase 2 and Sibyl Bench 1 implementation plans, and the controller's rulings during the Phase 2 build |
 | [`docs/backlog.md`](docs/backlog.md) | Findings deferred from the reviews |
 | [`docs/experiments/bench-1-design.md`](docs/experiments/bench-1-design.md) | Sibyl Bench 1: the full design and the changes ruled while planning it |
+| [`docs/experiments/bench-1.md`](docs/experiments/bench-1.md) | Sibyl Bench 1: the results write-up (verdict FAIL), the pilot, the abandoned first full run, how to reproduce it, and every disclosed limitation |
+| [`docs/experiments/results/`](docs/experiments/results/) | The report files of the full run (`full-2`) and the pilot (`pilot-1`), as the report step wrote them |
+| [`bench/`](bench/) | The benchmark's code: the seeded corpus generator, the live runner, scoring and the report (tests in `tests/bench/`) |
 | [`tasks/lessons.md`](tasks/lessons.md) | Lessons, starting with the 2026-12-09 incident |
 | [`docs/images/build_figures.py`](docs/images/build_figures.py) | Generates the two figures above and checks their layout |
 | [`scripts/third-party-notices.ts`](scripts/third-party-notices.ts) | Generates `THIRD-PARTY-NOTICES` from the production dependency tree |
