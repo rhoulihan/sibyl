@@ -3,11 +3,10 @@
 **Context sharding for Claude Code: consult saved, uncompacted context windows instead of
 compacting.**
 
-> **Status, in one line:** Phase 1 works and is tested (version 0.1.2). Whether it is *worth*
-> using is not proven yet. The Sibyl Bench 1 pilot found no quality advantage with a single
-> specialist, and a cost bug that 0.1.2 fixes; the full pre-registered benchmark runs next.
-> Further building stays paused until it reports. See [Status](#status-stated-honestly) and
-> [Findings so far](#findings-so-far).
+> **Status, in one line:** Phase 1 works and is tested (version 0.1.2). Sibyl Bench 1, a
+> pre-registered comparison, found that consulting saved windows does **not** beat simpler
+> alternatives: searching the session transcripts matched or beat it at about half the cost.
+> Further building is paused. See [Results](#results) and [Status](#status-stated-honestly).
 
 - [What Sibyl is](#what-sibyl-is)
 - [Why](#why)
@@ -133,7 +132,7 @@ the placeholder cleanup above comes from the same incident.
 |---|---|
 | **Phase 1:** register, suggest, consult, attach, release | Shipped (0.1.1); consult cache fix in 0.1.2 |
 | **Hardening** of Phase 1: the isolation layer above, process groups, placeholder cleanup, the guarded live-test harness | Shipped (0.1.1) |
-| **Sibyl Bench 1** | Built and reviewed; pilot run ([findings](#findings-so-far)); full run next |
+| **Sibyl Bench 1** | Pilot and full run done; Sibyl does not pass ([results](#results)); formal verdict waits on the R spot check |
 | **Phase 2:** distill, recovery distill, recipes, background jobs, the permission and sandbox layer | [Designed](docs/superpowers/specs/2026-12-08-sibyl-phases-2-4-design.md), partly built (permission-rule parsing and lint, the isolation environment, the answer judge), then **paused** |
 | **Phases 3–4:** save on release, versions, size budgets, workers | Designed, **frozen** |
 
@@ -195,42 +194,68 @@ counts.
 A pilot with the Performance specialist alone runs first. It reports its numbers and the
 projected cost of the full run, and the owner then decides whether to run the full bench.
 
-### Findings so far
+### Results
 
-**Pilot, 2026-12-09.** The Performance specialist alone: 8 questions (3 K, 3 T, 2 R; no X,
-since an X question needs two specialists) and 2 tasks, all five arms, Opus 5.5 at medium
-effort. The specialist's window was 542K tokens; arm B's generalist compacted twice.
+**Full run, 2026-12-10.** All four specialists (each window about 525K–560K tokens), 48
+questions and 4 tasks, Opus 5.5 at medium effort, with the 0.1.2 consult. Percent graded `match`
+by the S3 judge; A and C ran twice and show the mean.
 
-| Arm | K | T | R | Tasks |
-|---|---|---|---|---|
-| **A** (Sibyl) | 100 | 67 | 100 | 50 |
-| **A0** (Sibyl, perfect routing) | 100 | 67 | 100 | – |
-| **B** (one compacting session) | 100 | 67 | 100 | 50 |
-| **C** (handoff notes + docs) | 100 | 67 | 50 | 50 |
-| **D** (transcript search) | 100 | 67 | 100 | 50 |
+| Arm | K | T | R | X | Tasks |
+|---|---|---|---|---|---|
+| **A** (Sibyl coordinator) | 100 | 92 | 69 | 78 | 88 |
+| **A0** (Sibyl, perfect routing) | 100 | 83 | 100 | 44 | – |
+| **B** (one compacting session) | 100 | 92 | 25 | 63 | 75 |
+| **C** (handoff notes + docs) | 100 | 92 | 81 | 94 | 75 |
+| **D** (transcript search + docs) | 100 | 92 | 100 | 88 | 75 |
 
-Percent matched. With 2 R questions, one answer moves R by 50 points, so the pilot is coarse.
-The formal pilot signal waits on the human spot check of the R ground truth.
+Weighted tokens per answer (input 1, 1-hour cache write 2, cache read 0.05, output 5): A 52K–210K,
+B 54K–75K, C 35K–49K, D 36K–66K. The whole run cost about 64M weighted tokens, about $258 at API
+prices.
 
-- **Quality: no advantage yet.** With one specialist, consulting its saved window answered
-  exactly as well as one compacting session and as searching the transcripts; handoff notes plus
-  docs missed one reasoning question. The pilot has none of the cross-specialist (X) questions,
-  which is where Sibyl's claim is strongest.
-- **Cost: a bug, now fixed.** A Sibyl consult cost about 1.2M weighted tokens per answer,
-  against 30K–70K for the other arms (input 1, 1-hour cache write 2, cache read 0.05,
-  output 5). The API's own cache diagnostics showed why: a copy's opening turn and its question
-  turn sent different tool configurations (only the question carried a JSON schema), so every
-  question re-wrote the whole window into the prompt cache. **0.1.2 fixes it.** A live check on
-  a 50K-token window now shows each question writing 0.3% of the window instead of about 99%;
-  the estimate for a consult of the pilot's window drops to about 90K weighted tokens.
-- **A structural cost of the security model.** Copies run with read-only tools. When a window
-  comes from a working session that had Bash and Edit, the tool list changes and the API drops
-  that session's hidden reasoning (thinking) blocks, so copies answer from the visible transcript
-  only. Keeping the hidden reasoning would mean giving copies write tools, which Sibyl does not do.
+**Against the pre-registered rule, Sibyl does not pass, and on these numbers the rule says
+fail.** A had to beat the best other arm by 15 points on R, X and tasks. It trails D by 31 points
+on R and C by 16 points on X, leads on tasks by only 12.5, and costs more than C per T answer. A
+pass is ruled out whatever the remaining check finds; the formal verdict waits only on the human
+spot check of the R ground truth, which could move the R column.
 
-**Full run: next**, with the fixed consult: all four specialists, 48 questions and 4 tasks, with
-A and C run twice. Its result (pass, narrow or fail) will be reported here whichever way it
-comes out.
+What the data says:
+
+- **Searching the transcripts beat consulting the windows.** D had the same knowledge (100% on
+  R) at about half the cost, with no routing step to get wrong.
+- **The windows held the knowledge; routing lost it.** Asked directly (A0), the windows answered
+  every R question. Sibyl's coordinator never opened a window in 19 of its 96 answers.
+- **Compaction is lossy, as Sibyl assumed.** The compacting session scored 25% on R. But a
+  searchable transcript recovers what compaction loses, at a fraction of the cost.
+- **Cross-specialist questions favoured the handoff notes (94%).** Asking two windows separately
+  and combining the answers did worst (44%).
+- **Sibyl's only lead was tasks** (88% against 75%), on 4 tasks run twice, which is coarse.
+
+Limits of this evidence: the corpus is invented and generated from templates; K is at the
+ceiling for every arm; R has 8 questions and tasks 4, so those columns move in large steps. The
+benchmark's code and full write-up, with every disclosed limitation, will be published with the
+formal verdict.
+
+**What happens next.** As pre-registered, the evidence points away from consulting saved windows
+and toward keeping session transcripts searchable, with judge-verified handoff docs alongside
+them. Further building on Sibyl stays paused.
+
+**Also learned along the way:**
+
+- **A cost bug, fixed in 0.1.2.** In the pilot (2026-12-09, one specialist), a consult cost about
+  1.2M weighted tokens per answer. The API's own cache diagnostics showed why: a copy's opening
+  turn and its question turn sent different tool configurations (only the question carried a JSON
+  schema), so every question re-wrote the whole window into the prompt cache. 0.1.2 sends one
+  configuration; a live check shows each question writing 0.3% of the window instead of about
+  99%, and the full run's consults cost 52K–210K.
+- **Asking a session for its reasoning can be refused.** The first full run stopped when a
+  specialist prompt asked the model to write down "what you expected before you started and why".
+  Opus 5.5's safeguards refused it as a request for internal reasoning. The bench restarted with
+  prompts that ask for the record (commands, results, stated predictions, evidence). Sibyl's own
+  prompts and docs need the same care: ask what the session's record shows, not what the model
+  was thinking.
+- **Copies lose hidden reasoning.** Copies run with read-only tools. When a window comes from a
+  working session that had Bash and Edit, the tool list changes and the API drops that session's
+  hidden reasoning (thinking) blocks, so copies answer from the visible transcript only.
 
 ## Install and use
 
